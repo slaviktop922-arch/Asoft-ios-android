@@ -47,6 +47,8 @@ final class AppExit {
     static final String GUEST = "guest", SETUP = "setup", IMPORT = "import";
     /** An iOS 27 run (HostedService): its own key, since the QEMU guests' GUEST belongs to Guest. */
     static final String HOSTED = "hosted";
+    /** The hosted system whose xnuhost log belongs to the run marker; absent means iOS 27 for old markers. */
+    static final String HOSTED_SYSTEM = HOSTED + ".system";
     private static final List<String> WHATS = Arrays.asList(SETUP, IMPORT, GUEST, HOSTED);
     private static final String MARKER = "going-on.txt", PREFS = "crash";
 
@@ -81,6 +83,13 @@ final class AppExit {
         save(c);
     }
 
+    /** The hosted guest's marker also names its own directory, so a process killed by Android leaves the right log to read. */
+    static synchronized void beginHosted(Context c, HostedSystem system, long logAt) {
+        HostedSystem target = system == null ? HostedSystem.IOS27 : system;
+        now.setProperty(HOSTED_SYSTEM, target.id);
+        begin(c, HOSTED, target.name + " was running", logAt);
+    }
+
     /** Where @what is now ("Build the iOS disk"), when it is going on. */
     static synchronized void detail(Context c, String what, String detail) {
         if (now.containsKey(what) && !detail.equals(now.getProperty(what + ".detail"))) {
@@ -94,7 +103,7 @@ final class AppExit {
         if (c == null || !now.containsKey(what)) {
             return;
         }
-        for (String k : new String[] {what, what + ".logAt", what + ".since", what + ".detail"}) {
+        for (String k : new String[] {what, what + ".logAt", what + ".since", what + ".detail", what + ".system"}) {
             now.remove(k);
         }
         now.remove(ALIVE);
@@ -301,6 +310,13 @@ final class AppExit {
         } catch (NumberFormatException e) {
             return otherwise;
         }
+    }
+
+    /** The system named by a process marker; old/unknown markers keep the historic iOS 27 fallback. */
+    static HostedSystem hostedSystem(Properties marker) {
+        String id = marker == null ? null : marker.getProperty(HOSTED_SYSTEM);
+        HostedSystem system = id == null ? HostedSystem.IOS27 : HostedSystem.of(id);
+        return system == null ? HostedSystem.IOS27 : system;
     }
 
     /** The prefs key of the last "app exit during an iOS 27 run" line (CrashReport.captureHosted puts it in a report). */
@@ -558,7 +574,8 @@ final class AppExit {
                 f.rssKb = forMarker.rssKb;
                 f.description = forMarker.description;
             }
-            String line = HostedExitLine.line(oldPid, Build.VERSION.SDK_INT, f, number(old.getProperty(HOSTED + ".since"), 0));
+            String line = HostedExitLine.line(oldPid, Build.VERSION.SDK_INT, f, number(old.getProperty(HOSTED + ".since"), 0),
+                    hostedSystem(old).name);
             AppLog.note(c, line);
             p.edit().putString(HOSTED_EXIT_KEY, line).apply();
             hostedLine = line;
@@ -649,7 +666,9 @@ final class AppExit {
         if (old != null && old.getProperty(HOSTED) != null) {
             // by content first (its start, the life line, the stop, the exit, the errors), then the newest lines: the end of a run
             // that lived seconds is in the lines a plain tail of 34 cut
-            s.put("xnuhost's log (out/xnuhost.log)", CrashReport.hostedLog(new File(HostedRun.out(HostedRun.root(c)), HostedRun.LOG), 40));
+            HostedSystem target = hostedSystem(old);
+            File hostedLog = new File(HostedRun.out(HostedRun.root(c, target)), HostedRun.LOG);
+            s.put("xnuhost's log for " + target.name + " (out/xnuhost.log)", CrashReport.hostedLog(hostedLog, 40));
         }
         if (old != null && old.getProperty(GUEST) != null) {
             File run = AppFiles.runDir(c);
