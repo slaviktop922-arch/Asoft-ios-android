@@ -32,7 +32,7 @@ public class HostedExitLineTest {
     @Test
     public void theLineNamesIos16WhenThatWasTheHostedGuest() {
         String line = HostedExitLine.line(4321, 35, facts(), 1_765_368_000_000L - 61_000, "iOS 16");
-        assertTrue(line, line.startsWith("app exit during a iOS 16 run: pid 4321 LOW_MEMORY (3)"));
+        assertTrue(line, line.startsWith("app exit during an iOS 16 run: pid 4321 LOW_MEMORY (3)"));
         assertTrue(line, line.contains("61 s after the run started"));
     }
 
