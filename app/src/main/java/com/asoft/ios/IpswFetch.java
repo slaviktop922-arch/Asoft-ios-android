@@ -46,7 +46,7 @@ import java.util.zip.Inflater;
  */
 final class IpswFetch {
     static final int CHUNK = 32 << 20;
-    static final int CONNECTIONS = 8;
+    static final int CONNECTIONS = 10;
     /**
      * A deflated member up to this size comes whole in one request and is inflated in memory (its bytes and
      * the inflated ones on the heap at once); a bigger one goes in parts and is inflated as a stream. 256 MB
