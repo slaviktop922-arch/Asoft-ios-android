@@ -48,7 +48,7 @@ final class IpswFetch {
     static final int CHUNK = 32 << 20;
     // Downloads are I/O-bound; use more workers than CPU cores so slow CDN edges do not leave the link idle.
     // Each worker keeps its own 1 MiB buffer and reuses an HTTP connection between range chunks.
-    static final int CONNECTIONS = 16;
+    static final int CONNECTIONS = 24;
     /**
      * A deflated member up to this size comes whole in one request and is inflated in memory (its bytes and
      * the inflated ones on the heap at once); a bigger one goes in parts and is inflated as a stream. 256 MB
