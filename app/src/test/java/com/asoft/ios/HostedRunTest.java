@@ -78,6 +78,15 @@ public class HostedRunTest {
     }
 
     @Test
+    public void ios16NormalBootDoesNotEnableVerboseProcessLogging() {
+        List<String> words = HostedRun.ios16BootArgsAdd("Europe/Kyiv");
+        assertFalse(words.toString(), words.contains("boot-args-add=asoft-exec-log=1"));
+        assertFalse(words.toString(), words.contains("boot-args-add=asoft-exit-log=1"));
+        assertTrue(words.contains("boot-args-add=asoft-timezone=Europe/Kyiv"));
+        assertTrue(words.contains("boot-args-add=asoft-display-ppi=458"));
+    }
+
+    @Test
     public void guestWordsJoinTheOneBootArgsAdd() {
         File f = new File("f");
         List<String> plain = HostedRun.command("/e", f, f, f, 4096, null);
