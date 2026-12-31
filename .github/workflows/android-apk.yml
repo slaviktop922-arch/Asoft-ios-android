@@ -1,16 +1,11 @@
 name: Build Android APK
 
 on:
+  push:
+    branches:
+      - ci/native-libs-from-official-apk
   workflow_dispatch:
-    inputs:
-      native_bundle_url:
-        description: "HTTPS URL to a tar.gz containing the four pinned native libraries"
-        required: true
-        type: string
-      native_bundle_sha256:
-        description: "SHA-256 of the native bundle archive"
-        required: true
-        type: string
+
 permissions:
   contents: read
 
@@ -40,27 +35,37 @@ jobs:
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.13846066" "cmake;3.22.1"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/29.0.13846066" >> "$GITHUB_ENV"
 
-      - name: Download pinned native build inputs
-        env:
-          NATIVE_BUNDLE_URL: ${{ inputs.native_bundle_url }}
-          NATIVE_BUNDLE_SHA256: ${{ inputs.native_bundle_sha256 }}
+      - name: Download and verify official native runtime
         run: |
           set -euo pipefail
-          if [[ -z "${NATIVE_BUNDLE_URL:-}" || -z "${NATIVE_BUNDLE_SHA256:-}" ]]; then
-            echo "::error::Native inputs are not included in Git. Run this workflow manually and provide the HTTPS bundle URL and its SHA-256."
-            exit 1
-          fi
-          [[ "$NATIVE_BUNDLE_URL" == https://* ]] || { echo "::error::Only HTTPS bundle URLs are accepted."; exit 1; }
-          mkdir -p "$RUNNER_TEMP/asoft-native" app/src/oneios/jniLibs/arm64-v8a
-          curl --fail --location --retry 3 --retry-delay 2 "$NATIVE_BUNDLE_URL" -o "$RUNNER_TEMP/asoft-native.tar.gz"
-          echo "$NATIVE_BUNDLE_SHA256  $RUNNER_TEMP/asoft-native.tar.gz" | sha256sum --check -
-          tar -xzf "$RUNNER_TEMP/asoft-native.tar.gz" -C "$RUNNER_TEMP/asoft-native"
-          for lib in libxnuhost.so liboneiosaudio.so libioslog.so libasoftsetup.so; do
-            file="$(find "$RUNNER_TEMP/asoft-native" -type f -name "$lib" -print -quit)"
-            [[ -n "$file" ]] || { echo "::error::Native bundle is missing $lib"; exit 1; }
-            cp "$file" app/src/oneios/jniLibs/arm64-v8a/"$lib"
-          done
-          ls -lh app/src/oneios/jniLibs/arm64-v8a/
+          APK_URL="https://github.com/alpersamur3/asoft-ios-android/releases/download/v0.2.3/ASoftware-iOS-Android-0.2.3.apk"
+          APK_SHA256="9186fadcca1bfdbb2df922d648b8ffccbc88c787df0249be893985c4c64bca79"
+          APK="$RUNNER_TEMP/asoft-upstream-0.2.3.apk"
+          OUT="app/src/oneios/jniLibs/arm64-v8a"
+
+          mkdir -p "$OUT"
+          curl --fail --location --retry 3 --retry-delay 2 "$APK_URL" -o "$APK"
+          echo "$APK_SHA256  $APK" | sha256sum --check -
+
+          extract_and_check() {
+            local name="$1" expected="$2"
+            unzip -p "$APK" "lib/arm64-v8a/$name" > "$OUT/$name"
+            test -s "$OUT/$name"
+            local actual
+            actual="$(sha256sum "$OUT/$name" | cut -d' ' -f1)"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::$name hash mismatch: got $actual, expected $expected"
+              exit 1
+            fi
+            echo "Verified $name ($actual)"
+          }
+
+          # These are the exact native-file pins recorded by this app's runtime manifests.
+          extract_and_check "libxnuhost.so" "773677cbd1128c0491a29af49937c8e8248332aad33084861dbbb2213a5beaac"
+          extract_and_check "liboneiosaudio.so" "3b265bb1c0373cd20b40089a0ac8754045d6e971e2e2ce118eed2cb3089ebee4"
+          extract_and_check "libioslog.so" "977fe50d0ee55cc8db6a2b01056c10cf716d620336956aa974083743110b4652"
+          extract_and_check "libasoftsetup.so" "051220a89defcbea45ddcc945e9b5114266062e9fb6f3ec99928bb7eb1705e42"
+          ls -lh "$OUT"
 
       - name: Restore setup plans
         run: bash pull-setup.sh
