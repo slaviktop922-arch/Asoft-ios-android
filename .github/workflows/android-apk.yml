@@ -57,10 +57,7 @@ jobs:
           set -euo pipefail
           sed -i '/^org.gradle.java.home=/d' gradle.properties
           chmod +x ./gradlew
-          timeout --signal=TERM --kill-after=20s 5m ./gradlew --no-daemon --stacktrace --console=plain --info testDebugUnitTest \\
-            --tests com.asoft.ios.AppExitHostedSystemTest \\
-            --tests com.asoft.ios.HostedExitLineTest \\
-            --tests com.asoft.ios.HostedIos16Test
+          timeout --signal=TERM --kill-after=20s 5m ./gradlew --no-daemon --stacktrace --console=plain --info testDebugUnitTest --tests com.asoft.ios.AppExitHostedSystemTest --tests com.asoft.ios.HostedExitLineTest --tests com.asoft.ios.HostedIos16Test
 
       - name: Download and verify official native runtime
         run: |
