@@ -6,7 +6,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * The one line that tells why the app's process ended while an iOS 27 run was on (AppExit's "hosted" marker): Android's own
+ * The one line that tells why the app's process ended while a hosted iOS run was on (AppExit's "hosted" marker): Android's own
  * reason, from ActivityManager.getHistoricalProcessExitReasons, read at the next app start. It goes to the app's log, and
  * into the hosted crash report made after it (CrashReport.captureHosted). Pure (HostedExitLineTest): AppExit hands in the facts.
  */
@@ -32,7 +32,13 @@ final class HostedExitLine {
      * started (0: not known); @x: the facts of that pid (null: Android kept none, or none for it; @sdk < 30 keeps none at all).
      */
     static String line(int oldPid, int sdk, Facts x, long runStartedMs) {
-        String head = "app exit during an iOS 27 run: pid " + oldPid + " ";
+        return line(oldPid, sdk, x, runStartedMs, "iOS 27");
+    }
+
+    /** The same line for any hosted system; the four-argument overload preserves old callers and old test wording. */
+    static String line(int oldPid, int sdk, Facts x, long runStartedMs, String systemName) {
+        String name = systemName == null || systemName.trim().isEmpty() ? "iOS 27" : systemName.trim();
+        String head = "app exit during a " + name + " run: pid " + oldPid + " ";
         if (sdk < 30) {
             return head + "(Android " + sdk + " keeps no exit reasons)";
         }
