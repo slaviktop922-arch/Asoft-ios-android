@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - ci/native-libs-from-official-apk
+      - fix/ios-boot-performance
   workflow_dispatch:
 
 permissions:
@@ -90,6 +91,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y meson ninja-build
           ASOFT_BUILD_LOCKED=1 NDK="$ANDROID_NDK_HOME" WORK="$RUNNER_TEMP/dav1d-build" bash tools/build-dav1d.sh
+
+      - name: Run JVM unit tests
+        run: |
+          sed -i '/^org.gradle.java.home=/d' gradle.properties
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest
 
       - name: Build debug APK
         run: |
