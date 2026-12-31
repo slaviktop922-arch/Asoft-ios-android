@@ -30,7 +30,7 @@ import java.util.zip.Inflater;
 /**
  * Apple's IPSWs, member by member: the PC installer's ios26/scripts/ipsw-get.py ported. The zip's
  * central directory (zip64) comes from the end of the file, then only the members a step needs: in
- * 32 MB chunks over 8 HTTP Range connections, each chunk written at its own offset, the finished ones
+ * 32 MB chunks over 16 HTTP Range connections, each chunk written at its own offset, the finished ones
  * listed in a ".done" file next to the output (as ipsw-get.py's OUT.done), so an app kill, a reboot
  * or a lost network costs only the chunks in flight. CRC-32 is checked at the end. A deflated member
  * up to 256 MB comes in one request and is inflated on the way; a bigger one (iOS 16's SystemOS,
@@ -46,7 +46,9 @@ import java.util.zip.Inflater;
  */
 final class IpswFetch {
     static final int CHUNK = 32 << 20;
-    static final int CONNECTIONS = 10;
+    // Downloads are I/O-bound; use more workers than CPU cores so slow CDN edges do not leave the link idle.
+    // Each worker keeps its own 1 MiB buffer and reuses an HTTP connection between range chunks.
+    static final int CONNECTIONS = 16;
     /**
      * A deflated member up to this size comes whole in one request and is inflated in memory (its bytes and
      * the inflated ones on the heap at once); a bigger one goes in parts and is inflated as a stream. 256 MB
