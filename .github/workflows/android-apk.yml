@@ -11,21 +11,6 @@ on:
         description: "SHA-256 of the native bundle archive"
         required: true
         type: string
-  push:
-    branches:
-      - main
-      - "ci/**"
-    paths:
-      - "app/**"
-      - "setup/**"
-      - "ports/**"
-      - "tools/**"
-      - "*.gradle"
-      - "gradle.properties"
-      - "gradle/**"
-      - "pull-setup.sh"
-      - ".github/workflows/android-apk.yml"
-
 permissions:
   contents: read
 
