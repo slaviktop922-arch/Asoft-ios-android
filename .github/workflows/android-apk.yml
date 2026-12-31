@@ -43,8 +43,11 @@ jobs:
       - name: Install Android native toolchains
         run: |
           set -euo pipefail
+          # sdkmanager exits after its final prompt; ignore SIGPIPE from yes, but keep sdkmanager's status.
+          set +o pipefail
           yes | sdkmanager --licenses
           yes | sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.13846066" "cmake;3.22.1"
+          set -o pipefail
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/29.0.13846066" >> "$GITHUB_ENV"
 
       - name: Download and verify official native runtime
