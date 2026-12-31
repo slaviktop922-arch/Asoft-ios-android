@@ -69,10 +69,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y meson ninja-build
-          NDK="$ANDROID_NDK_HOME" WORK="$RUNNER_TEMP/dav1d-build" bash tools/build-dav1d.sh
+          ASOFT_BUILD_LOCKED=1 NDK="$ANDROID_NDK_HOME" WORK="$RUNNER_TEMP/dav1d-build" bash tools/build-dav1d.sh
 
       - name: Build debug APK
         run: |
+          # The checked-in JDK path is for the original developer's Windows machine.
+          sed -i '/^org.gradle.java.home=/d' gradle.properties
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace assembleDebug
 
