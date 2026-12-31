@@ -84,7 +84,7 @@ final class HostedRooms {
     }
 
     private static final int MAX_PIECE = 4 << 20;
-    static final int THREADS = 6;
+    static final int THREADS = 8;
 
     private static IOException bad(String what) {
         return new IOException("vision-rooms.json: " + what);
