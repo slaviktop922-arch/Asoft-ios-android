@@ -488,8 +488,9 @@ final class HostedRun {
         if (zone != null) {
             a.add(zone);
         }
-        a.add("boot-args-add=asoft-exec-log=1");
-        a.add("boot-args-add=asoft-exit-log=1");
+        // Keep per-process diagnostic logging out of normal iOS 16 boots: exec-log can emit
+        // a large number of lines during launchd startup and adds avoidable guest I/O.
+        // Developers can still opt in through dev-args.txt when diagnosing a boot.
         a.add("boot-args-add=asoft-display-ppi=458");
         return a;
     }
