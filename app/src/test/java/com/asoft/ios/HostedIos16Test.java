@@ -77,13 +77,12 @@ public class HostedIos16Test {
         assertEquals(Arrays.asList("/lib/libxnuhost.so", "--session-abi", "1", "--mode", "overlay", "--image", image.getPath(),
                 "--data", DATA.getPath(), "--session", SESSION.getPath(), "--ram", "3072M", "--display", "shm", "--no-input",
                 "--set", "input-socket=1", "--set", "wifi=user", "--set", "cpus=4", "--set", "clusters=EEPPPP", "--set", "baseband=off", "--set", "gpu=2d",
-                "--set", "boot-args-add=asoft-timezone=Europe/Istanbul", "--set", "boot-args-add=asoft-exec-log=1",
-                "--set", "boot-args-add=asoft-exit-log=1", "--set", "boot-args-add=asoft-display-ppi=458"), cmd);
+                "--set", "boot-args-add=asoft-timezone=Europe/Istanbul", "--set", "boot-args-add=asoft-display-ppi=458"), cmd);
         // the engine keeps the last of a repeated key: the service joins them into the one setting
         assertEquals(Arrays.asList("/lib/libxnuhost.so", "--session-abi", "1", "--mode", "overlay", "--image", image.getPath(),
                 "--data", DATA.getPath(), "--session", SESSION.getPath(), "--ram", "3072M", "--display", "shm", "--no-input",
                 "--set", "input-socket=1", "--set", "wifi=user", "--set", "cpus=4", "--set", "clusters=EEPPPP", "--set", "baseband=off", "--set", "gpu=2d",
-                "--set", "boot-args-add=asoft-timezone=Europe/Istanbul asoft-exec-log=1 asoft-exit-log=1 asoft-display-ppi=458"),
+                "--set", "boot-args-add=asoft-timezone=Europe/Istanbul asoft-display-ppi=458"),
                 HostedRun.joinBootArgsAdd(cmd));
         // the network of iOS 27; no keyboard, no pointer, no Actuator argument, no render=fast
         for (String x : cmd) {
@@ -197,14 +196,14 @@ public class HostedIos16Test {
         cmd.addAll(Arrays.asList("--set", "boot-args-add=oneios-ubt=x", "--set", "frames=1"));
         List<String> joined = HostedRun.joinBootArgsAdd(cmd);
         assertEquals(1, joined.stream().filter(x -> x.startsWith("boot-args-add=")).count());
-        assertTrue(joined.contains("boot-args-add=asoft-timezone=UTC asoft-exec-log=1 asoft-exit-log=1 asoft-display-ppi=458 oneios-ubt=x"));
+        assertTrue(joined.contains("boot-args-add=asoft-timezone=UTC asoft-display-ppi=458 oneios-ubt=x"));
         assertTrue(joined.contains("frames=1"));
     }
 
     @Test
     public void withoutAPlainZoneTheOtherWordsStay() {
         for (String bad : new String[] {null, "", "GMT+03:00"}) {
-            assertEquals(Arrays.asList("boot-args-add=asoft-exec-log=1", "boot-args-add=asoft-exit-log=1", "boot-args-add=asoft-display-ppi=458"),
+            assertEquals(Arrays.asList("boot-args-add=asoft-display-ppi=458"),
                     HostedRun.ios16BootArgsAdd(bad));
         }
     }
@@ -327,6 +326,6 @@ public class HostedIos16Test {
         assertEquals(I10_BASE + " asoft-display-ready=1", kv.get("boot-args"));
         // what the app adds is what i10 had after the base, in its order, and nothing else of its own
         String add = String.join(" ", HostedRun.ios16BootArgsAdd("Europe/Istanbul")).replace("boot-args-add=", "");
-        assertEquals("asoft-timezone=Europe/Istanbul asoft-exec-log=1 asoft-exit-log=1 asoft-display-ppi=458", add);
+        assertEquals("asoft-timezone=Europe/Istanbul asoft-display-ppi=458", add);
     }
 }
