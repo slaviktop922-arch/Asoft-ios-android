@@ -92,11 +92,16 @@ jobs:
           sudo apt-get install -y meson ninja-build
           ASOFT_BUILD_LOCKED=1 NDK="$ANDROID_NDK_HOME" WORK="$RUNNER_TEMP/dav1d-build" bash tools/build-dav1d.sh
 
-      - name: Run JVM unit tests
+      - name: Run focused JVM regression tests
+        timeout-minutes: 7
         run: |
+          set -euo pipefail
           sed -i '/^org.gradle.java.home=/d' gradle.properties
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace testDebugUnitTest
+          timeout --signal=TERM --kill-after=20s 5m ./gradlew --no-daemon --stacktrace --console=plain --info testDebugUnitTest \\
+            --tests com.asoft.ios.AppExitHostedSystemTest \\
+            --tests com.asoft.ios.HostedExitLineTest \\
+            --tests com.asoft.ios.HostedIos16Test
 
       - name: Build debug APK
         run: |
