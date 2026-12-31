@@ -1038,7 +1038,7 @@ public class HostedService extends Service {
                     + " MB, free " + getFilesDir().getUsableSpace() / 1_000_000 + " MB, app clock "
                     + String.format(Locale.ROOT, "%.1f", SystemClock.uptimeMillis() / 1000.0) + " s");
             // the run in flight is marked, so that an app process cut with it is told at the next start (AppExit, HostedExitLine)
-            AppExit.begin(this, AppExit.HOSTED, sys.name + " was running", appLogAt);
+            AppExit.beginHosted(this, sys, appLogAt);
             // with the life line: the engine ends the system when this process is gone (render.c)
             pid = Render.spawnLifeLine(cmd.toArray(new String[0]), env, new File(HostedRun.out(root), HostedRun.LOG).getPath(),
                     getFilesDir().getPath(), false);
