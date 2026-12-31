@@ -38,7 +38,8 @@ final class HostedExitLine {
     /** The same line for any hosted system; the four-argument overload preserves old callers and old test wording. */
     static String line(int oldPid, int sdk, Facts x, long runStartedMs, String systemName) {
         String name = systemName == null || systemName.trim().isEmpty() ? "iOS 27" : systemName.trim();
-        String head = "app exit during a " + name + " run: pid " + oldPid + " ";
+        String article = name.startsWith("iOS") ? "an " : "a ";
+        String head = "app exit during " + article + name + " run: pid " + oldPid + " ";
         if (sdk < 30) {
             return head + "(Android " + sdk + " keeps no exit reasons)";
         }
