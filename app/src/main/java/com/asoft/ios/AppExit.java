@@ -45,7 +45,7 @@ final class AppExit {
 
     /** What can be going on: the marker's keys. */
     static final String GUEST = "guest", SETUP = "setup", IMPORT = "import";
-    /** An iOS 27 run (HostedService): its own key, since the QEMU guests' GUEST belongs to Guest. */
+    /** A hosted iOS/macOS run (HostedService): its own key, since the QEMU guests' GUEST belongs to Guest. */
     static final String HOSTED = "hosted";
     /** The hosted system whose xnuhost log belongs to the run marker; absent means iOS 27 for old markers. */
     static final String HOSTED_SYSTEM = HOSTED + ".system";
@@ -319,10 +319,10 @@ final class AppExit {
         return system == null ? HostedSystem.IOS27 : system;
     }
 
-    /** The prefs key of the last "app exit during an iOS 27 run" line (CrashReport.captureHosted puts it in a report). */
+    /** The prefs key of the last hosted-system app-exit line (CrashReport.captureHosted puts it in a report). */
     private static final String HOSTED_EXIT_KEY = "hosted.exit";
 
-    /** The line HostedExitLine made at the app start after a cut iOS 27 run; "" when there was none. */
+    /** The line HostedExitLine made at the app start after a cut hosted run; "" when there was none. */
     static String hostedExitLine(Context c) {
         return prefs(c).getString(HOSTED_EXIT_KEY, "");
     }
@@ -561,7 +561,7 @@ final class AppExit {
         }
         String hostedLine = null;
         if (old != null && old.getProperty(HOSTED) != null) {
-            // an iOS 27 run was cut with the process: Android's own reason, in the log and for the hosted report made later
+            // a hosted run was cut with the process: Android's own reason, in the log and for the hosted report made later
             HostedExitLine.Facts f = null;
             if (forMarker != null) {
                 f = new HostedExitLine.Facts();
