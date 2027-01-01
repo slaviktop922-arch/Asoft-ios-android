@@ -70,6 +70,20 @@
             </intent-filter>
         </activity>
 
+        <!-- Optional iOS 7-inspired Android home screen, selected by the user in Android Home settings. -->
+        <activity
+            android:name=".Ios7HomeActivity"
+            android:exported="true"
+            android:label="A Soft Ware Home"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- the first-run screen (OnboardingView): portrait, kept through rotation so a check is never restarted; exported
              in the debug build only: adb plays its demo (extra "demo": strong or weak) -->
         <activity
