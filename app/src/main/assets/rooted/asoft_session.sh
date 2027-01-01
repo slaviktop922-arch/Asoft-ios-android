@@ -927,6 +927,9 @@ SCRIPT=$STAGE/bin/asoft_session.sh
 # would be bytes). RAM_HOST_FLOOR is iOS 27's, RAM_HOST_FLOOR_MAC macOS's (ram_floor picks by SET; RootedMemory.java
 # holds the same two numbers for the start's question)
 RAM_HOST_FLOOR=4960M
+# On an 8 GB phone, keep at least 3 GiB for iOS 27 and leave the rest to Android.
+RAM_LEAST_IOS27=3072
+RAM_LEAST_FROM=6912
 RAM_HOST_FLOOR_MAC=6500M
 NL='
 '
@@ -2580,7 +2583,16 @@ ipa_prepare() {
 ram_floor() {
   case ${SET:-} in
     hostedmac) RF_DEF=$RAM_HOST_FLOOR_MAC ;;
-    *) RF_DEF=$RAM_HOST_FLOOR ;;
+    *)
+      RF_DEF=$RAM_HOST_FLOOR
+      rf_kb=$(awk '$1 == "MemTotal:" { print $2; exit }' "$TR/proc/meminfo" 2> /dev/null)
+      if is_uint "$rf_kb"; then
+        rf_t=$(awk -v k="$rf_kb" 'BEGIN { printf "%d", k / 1024 }')
+        if ! num_lt "$rf_t" "$RAM_LEAST_FROM" && num_lt "$((rf_t - ${RAM_HOST_FLOOR%M}))" "$RAM_LEAST_IOS27"; then
+          RF_DEF=$((rf_t - RAM_LEAST_IOS27))M
+        fi
+      fi
+      ;;
   esac
   IN_FLOOR=$RF_DEF
   RF_NOTE=
