@@ -78,7 +78,7 @@ public class HostedIos7Test {
         // on the CPU an add-on lying in the folder changes nothing
         assertTrue(new File(image, HostedRun.WATCH_ADDON).createNewFile());
         assertTrue(HostedRun.command(HostedSystem.IOS7, "/e", image, DATA, SESSION, 3072, null, true).contains("gpu=2d"));
-        assertEquals(5, HostedRun.ios7BootArgsAdd("GMT+03:00", false).size());
+        assertEquals(3, HostedRun.ios7BootArgsAdd("GMT+03:00", false).size());
     }
 
     @Test
