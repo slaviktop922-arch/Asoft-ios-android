@@ -71,6 +71,22 @@ public class HostedReportFactsTest {
     }
 
     @Test
+    public void gpuEndingAfterGuestStopIsNotADeviceFailure() {
+        String stop = "[ 32100.249] xnuhost I stopping: the guest halted on cpu3 (reason 2, code 0)";
+        String gone = "[ 32100.525] xnuhost I gpu-host: gone (pid 1191, exit 0)";
+        String dead = "[ 32100.100] xnuhost E gpu-host: the register block is dead (a read timed out): reads give all ones";
+        HostedRun.VulkanWatch watch = new HostedRun.VulkanWatch();
+        assertNull(watch.failure(null));
+        assertNull(watch.failure(stop));
+        assertNull(watch.failure(gone));
+        watch = new HostedRun.VulkanWatch();
+        assertEquals("the GPU process ended (exit 0)", watch.failure(gone));
+        assertNull(watch.failure(stop));
+        watch = new HostedRun.VulkanWatch();
+        assertEquals("the GPU process stopped answering (a read timed out)", watch.failure(dead));
+    }
+
+    @Test
     public void faultsCountResetsAndTakeTheClientsLastValues() {
         HostedReportFacts.Scan s = scan(GPU,
                 "[ 10.0] xnuhost E drm2kgsl: queue 3: the GPU was reset with this context guilty (fault 1 of the context)",
