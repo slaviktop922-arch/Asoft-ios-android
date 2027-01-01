@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -351,6 +352,29 @@ public class HostedScreenActivity extends Activity {
             }
         }, keyboard != null, head != null);
         frame.addView(bar.view(), bar.layoutParams());
+        if (shown.ios7() && !preview) {
+            // A dedicated close control leaves the guest and returns to Android's selected Home app.
+            TextView close = new TextView(this);
+            close.setText("\u00d7");
+            close.setTextColor(Color.WHITE);
+            close.setTextSize(30);
+            close.setGravity(Gravity.CENTER);
+            close.setContentDescription("Close iOS 7 and return to desktop");
+            close.setBackground(new GradientDrawable() {{
+                setShape(GradientDrawable.OVAL);
+                setColor(0xffd93036);
+                setStroke(Math.max(1, Math.round(1.5f * getResources().getDisplayMetrics().density)), 0xfff5a0a3);
+            }});
+            close.setElevation(12f * getResources().getDisplayMetrics().density);
+            close.setOnClickListener(v -> closeIos7ToHome());
+            int closeSize = Math.round(46 * getResources().getDisplayMetrics().density);
+            FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(closeSize, closeSize,
+                    Gravity.TOP | Gravity.END);
+            int margin = Math.round(14 * getResources().getDisplayMetrics().density);
+            closeLp.topMargin = margin;
+            closeLp.setMarginEnd(margin);
+            frame.addView(close, closeLp);
+        }
         frame.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> {
             if (b2 - t != ob - ot) {
                 bar.place();
@@ -1138,6 +1162,25 @@ public class HostedScreenActivity extends Activity {
         } else if (coverState == COVER_NONE) {
             screenView.swipeHome();
             Log.i(TAG, "screen: bar Home: swipe up sent");
+        }
+    }
+
+    /** Stops the active iOS 7 guest and returns to the Home screen selected in Android settings. */
+    private void closeIos7ToHome() {
+        try {
+            HostedService.stop(this);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "iOS 7 stop request failed while closing its screen", e);
+            Toast.makeText(this, "Could not stop iOS 7", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        try {
+            startActivity(home);
+        } finally {
+            finish();
         }
     }
 
