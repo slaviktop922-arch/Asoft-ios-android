@@ -5,6 +5,7 @@ on:
     branches:
       - ci/native-libs-from-official-apk
       - fix/ios-boot-performance
+      - upgrade/upstream-v0.2.4-fixes
   workflow_dispatch:
 
 permissions:
@@ -57,7 +58,7 @@ jobs:
           set -euo pipefail
           sed -i '/^org.gradle.java.home=/d' gradle.properties
           chmod +x ./gradlew
-          timeout --signal=TERM --kill-after=20s 5m ./gradlew --no-daemon --stacktrace --console=plain --info testDebugUnitTest --tests com.asoft.ios.AppExitHostedSystemTest --tests com.asoft.ios.HostedExitLineTest --tests com.asoft.ios.HostedIos16Test --tests com.asoft.ios.AdbMdnsTest --tests com.asoft.ios.HostedGateTest --tests com.asoft.ios.HostedGpuNoteTest --tests com.asoft.ios.HostedIos7Test --tests com.asoft.ios.HostedIos7SetupTest --tests com.asoft.ios.HostedRamTest --tests com.asoft.ios.HostedRamChoiceTest --tests com.asoft.ios.HostedRunTest --tests com.asoft.ios.HostedPacingTest
+          timeout --signal=TERM --kill-after=20s 5m ./gradlew --no-daemon --stacktrace --console=plain --info testDebugUnitTest --tests com.asoft.ios.AppExitHostedSystemTest --tests com.asoft.ios.HostedExitLineTest --tests com.asoft.ios.HostedIos16Test --tests com.asoft.ios.AdbMdnsTest --tests com.asoft.ios.HostedGateTest --tests com.asoft.ios.HostedGpuNoteTest --tests com.asoft.ios.HostedIos7Test --tests com.asoft.ios.HostedIos7SetupTest --tests com.asoft.ios.HostedRamTest --tests com.asoft.ios.HostedRamChoiceTest --tests com.asoft.ios.HostedRunTest --tests com.asoft.ios.HostedPacingTest --tests com.asoft.ios.HostedReportFactsTest --tests com.asoft.ios.RootedMemoryTest --tests com.asoft.ios.IpswCopyTest
 
       - name: Download and verify official native runtime
         run: |
