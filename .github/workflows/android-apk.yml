@@ -100,17 +100,56 @@ jobs:
           sudo apt-get install -y meson ninja-build
           ASOFT_BUILD_LOCKED=1 NDK="$ANDROID_NDK_HOME" WORK="$RUNNER_TEMP/dav1d-build" bash tools/build-dav1d.sh
 
-      - name: Build debug APK
+      - name: Configure persistent Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing required repository secret: $name"
+              exit 1
+            fi
+          done
+
+          KEYSTORE="$RUNNER_TEMP/asoft-release.jks"
+          SIGNING_PROPS="$RUNNER_TEMP/asoft-release.properties"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+
+          {
+            printf 'storeFile=%s\\n' "$KEYSTORE"
+            printf 'storePassword=%s\\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\\n' "$ANDROID_KEY_ALIAS"
+            printf 'keyPassword=%s\\n' "$ANDROID_KEY_PASSWORD"
+          } > "$SIGNING_PROPS"
+          chmod 600 "$SIGNING_PROPS"
+          echo "ASOFT_SIGNING=$SIGNING_PROPS" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        run: |
+          set -euo pipefail
           # The checked-in JDK path is for the original developer's Windows machine.
           sed -i '/^org.gradle.java.home=/d' gradle.properties
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          ./gradlew --no-daemon --stacktrace assembleRelease
+
+      - name: Verify APK signature
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          echo "Signed APK: $APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: asoft-ios-android-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/*.apk
+          name: asoft-ios-android-release-${{ github.run_number }}
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
