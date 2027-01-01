@@ -40,8 +40,53 @@ public final class Ios7HomeActivity extends Activity {
     private int page;
     private float downX, downY;
     private boolean consumeSwipe;
+    private boolean resumed;
 
     private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+
+    /**
+     * True only when Android has actually selected this activity as its default Home app.
+     * Merely installing A Soft Ware must never change the phone's navigation behavior.
+     */
+    static boolean isDefaultHome(android.content.Context context) {
+        List<ResolveInfo> homes = new ArrayList<>();
+        android.content.ComponentName selected = context.getPackageManager().getHomeActivities(homes);
+        return selected != null
+                && context.getPackageName().equals(selected.getPackageName())
+                && Ios7HomeActivity.class.getName().equals(selected.getClassName());
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        forwardToRunningIos7();
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    /**
+     * While A Soft Ware is the chosen Android Home app, the running iOS 7 guest owns the visible screen.
+     * When Android sends Home, this launcher brings the still-running guest viewer back instead of leaving
+     * the user on MIUI or on the launcher grid. Stopping the guest returns to this launcher normally.
+     */
+    private void forwardToRunningIos7() {
+        if (!isDefaultHome(this) || !HostedService.running(HostedSystem.IOS7)
+                || HostedService.STOPPING.equals(HostedService.state(HostedSystem.IOS7))) {
+            return;
+        }
+        pageHost.postDelayed(() -> {
+            if (!resumed || isFinishing() || !isDefaultHome(this)
+                    || !HostedService.running(HostedSystem.IOS7)
+                    || HostedService.STOPPING.equals(HostedService.state(HostedSystem.IOS7))) {
+                return;
+            }
+            startActivity(new Intent(this, HostedScreenActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        }, 70);
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
