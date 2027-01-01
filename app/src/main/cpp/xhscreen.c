@@ -1012,10 +1012,13 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
 
   unsigned long frames = 0;
   uint64_t since = now_ns(), noted_shown = 0, noted_back = 0;
+  uint64_t received = 0, sequence_gaps = 0, max_sequence_gap = 0;
+  uint64_t last_message_ns = 0, max_message_interval_ns = 0;
   const int goggles = goggles_fd();
   bool again = goggles_wanted();                   // the goggles' picture is to be drawn anew from the buffer shown last
   int last = -1;                                   // that buffer
   uint32_t last_seq = 0;
+  bool have_sequence = false;
   for (;;) {
     struct pollfd fds[3] = { { c->fd, POLLIN, 0 }, { c->evfd, POLLIN, 0 }, { goggles, POLLIN, 0 } };
     int ready = poll(fds, 3, again && last >= 0 ? 2 : -1);
@@ -1039,6 +1042,20 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
     if (n != (ssize_t)sizeof m || memcmp(m.magic, "XHDS", 4) || m.a >= made) continue;          // flushes: the memfd's, not shown now
     unsigned index = m.a;
     uint32_t seq = m.b;
+    const uint64_t message_ns = now_ns();
+    received++;
+    if (have_sequence) {
+      const uint32_t delta = seq - last_seq;
+      if (delta > 1 && delta < 0x80000000u) {
+        const uint64_t gap = (uint64_t)delta - 1;
+        sequence_gaps += gap;
+        if (gap > max_sequence_gap) max_sequence_gap = gap;
+      }
+    }
+    if (last_message_ns && message_ns - last_message_ns > max_message_interval_ns)
+      max_message_interval_ns = message_ns - last_message_ns;
+    last_message_ns = message_ns;
+    have_sequence = true;
     last = (int)index;
     last_seq = seq;
     if (goggles_wanted()) {
@@ -1083,9 +1100,16 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
       uint64_t shown = g_ring.shown, back = g_ring.back;
       if (c->translucent) ring_alpha_row();
       pthread_mutex_unlock(&g_ring.lock);
-      LOGI("screen: ring: %llu frames shown in %.1f s, %llu buffers given back", (unsigned long long)(shown - noted_shown),
-           (double)(now - since) / 1e9, (unsigned long long)(back - noted_back));
+      LOGI("screen: ring: %llu frames shown in %.1f s, %llu buffers given back",
+           (unsigned long long)(shown - noted_shown), (double)(now - since) / 1e9,
+           (unsigned long long)(back - noted_back));
+      LOGI("screen: ring: received=%llu sequence-gaps=%llu max-gap=%llu max-message-interval=%.2f ms",
+           (unsigned long long)received, (unsigned long long)sequence_gaps,
+           (unsigned long long)max_sequence_gap, (double)max_message_interval_ns / 1e6);
       noted_shown = shown; noted_back = back;
+      received = sequence_gaps = max_sequence_gap = max_message_interval_ns = 0;
+      last_message_ns = 0;
+      have_sequence = false;
       since = now;
     }
   }
