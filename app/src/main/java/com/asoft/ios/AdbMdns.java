@@ -22,6 +22,44 @@ final class AdbMdns {
     interface Listener {
         /** This phone announces the service at @port; -1: it took the announcement back. */
         void port(int port);
+
+        /** The resolved endpoint. Older listeners may keep consuming only the port. */
+        default void service(InetAddress host, int port) {
+            port(port);
+        }
+    }
+
+    /** A resolved mDNS endpoint belonging to this phone. */
+    static final class Endpoint {
+        final InetAddress host;
+        final int port;
+
+        Endpoint(InetAddress host, int port) {
+            this.host = host;
+            this.port = port;
+        }
+    }
+
+    /** A numeric host string suitable for Socket/InetSocketAddress, or empty when unresolved. */
+    static String hostText(InetAddress host) {
+        return host == null ? "" : host.getHostAddress();
+    }
+
+    /** Prefer a real interface address over loopback when Android supplies both. */
+    @SuppressWarnings("deprecation")
+    private static InetAddress serviceHost(NsdServiceInfo info) {
+        InetAddress host = info.getHost();
+        if (host != null && !host.isLoopbackAddress()) {
+            return host;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            for (InetAddress address : info.getHostAddresses()) {
+                if (address != null && !address.isLoopbackAddress()) {
+                    return address;
+                }
+            }
+        }
+        return host;
     }
 
     private final NsdManager nsd;
@@ -111,7 +149,7 @@ final class AdbMdns {
             public void onServiceResolved(NsdServiceInfo i) {
                 if (running && isOwnService(i) && i.getPort() > 0) {
                     found = i.getServiceName();
-                    listener.port(i.getPort());
+                    listener.service(serviceHost(i), i.getPort());
                 }
             }
         });
@@ -169,14 +207,22 @@ final class AdbMdns {
         return false;
     }
 
-    /** The port this phone announces for @type, waiting up to @timeoutMs for it; -1: none. Not on the main thread. */
-    static int find(Context c, String type, long timeoutMs) {
+    /** The endpoint this phone announces for @type, waiting up to @timeoutMs; null when none. Not on the main thread. */
+    static Endpoint findEndpoint(Context c, String type, long timeoutMs) {
         CountDownLatch done = new CountDownLatch(1);
-        int[] port = {-1};
-        AdbMdns m = new AdbMdns(c, type, p -> {
-            if (p > 0) {
-                port[0] = p;
-                done.countDown();
+        Endpoint[] endpoint = {null};
+        AdbMdns m = new AdbMdns(c, type, new Listener() {
+            @Override
+            public void port(int port) {
+                // A withdrawal does not produce a usable endpoint.
+            }
+
+            @Override
+            public void service(InetAddress host, int port) {
+                if (host != null && port > 0) {
+                    endpoint[0] = new Endpoint(host, port);
+                    done.countDown();
+                }
             }
         });
         m.start();
@@ -187,6 +233,12 @@ final class AdbMdns {
         } finally {
             m.stop();
         }
-        return port[0];
+        return endpoint[0];
+    }
+
+    /** The port-only form kept for callers that do not open a socket. */
+    static int find(Context c, String type, long timeoutMs) {
+        Endpoint endpoint = findEndpoint(c, type, timeoutMs);
+        return endpoint == null ? -1 : endpoint.port;
     }
 }
