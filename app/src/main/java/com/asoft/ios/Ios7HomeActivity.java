@@ -65,34 +65,8 @@ public final class Ios7HomeActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        resumed = true;
-        forwardToRunningIos7();
-    }
-
-    @Override protected void onPause() {
-        resumed = false;
-        super.onPause();
-    }
-
-    /**
-     * While A Soft Ware is the chosen Android Home app, the running iOS 7 guest owns the visible screen.
-     * When Android sends Home, this launcher brings the still-running guest viewer back instead of leaving
-     * the user on MIUI or on the launcher grid. Stopping the guest returns to this launcher normally.
-     */
-    private void forwardToRunningIos7() {
-        if (!isDefaultHome(this) || !HostedService.running(HostedSystem.IOS7)
-                || HostedService.STOPPING.equals(HostedService.state(HostedSystem.IOS7))) {
-            return;
-        }
-        pageHost.postDelayed(() -> {
-            if (!resumed || isFinishing() || !isDefaultHome(this)
-                    || !HostedService.running(HostedSystem.IOS7)
-                    || HostedService.STOPPING.equals(HostedService.state(HostedSystem.IOS7))) {
-                return;
-            }
-            startActivity(new Intent(this, HostedScreenActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
-        }, 70);
+        // Never auto-relaunch the guest from Home. The launcher must remain reachable so
+        // the user can open other apps or switch back to MIUI without getting trapped.
     }
 
     @Override public void onCreate(Bundle state) {
