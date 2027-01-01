@@ -1138,7 +1138,7 @@ public class HostedService extends Service {
             }
             if (gpuLog != null && vulkanLost == null) {
                 for (String line : gpuLog.poll()) {
-                    String lost = HostedRun.vulkanFailure(line);
+                    String lost = gpuWatch.failure(line);
                     if (lost != null && vulkanLost == null) {
                         vulkanLost = lost;
                         vulkanLostAt = SystemClock.elapsedRealtime();
@@ -1258,7 +1258,7 @@ public class HostedService extends Service {
         // clean end, whose last lines say "gone" too.
         if (gpuLog != null && vulkanLost == null) {
             for (String line : gpuLog.poll()) {
-                String lost = HostedRun.vulkanFailure(line);
+                String lost = gpuWatch.failure(line);
                 if (lost != null && vulkanLost == null) {
                     vulkanLost = lost;
                     note("vulkan: " + line.trim());
