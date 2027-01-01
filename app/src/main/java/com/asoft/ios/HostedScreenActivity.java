@@ -122,6 +122,8 @@ public class HostedScreenActivity extends Activity {
     private boolean sawRun;
     /** The view's size (width * 100000 + height) for which the other screen's hint was shown; 0: for none yet. */
     private long otherScreenTold;
+    /** iOS 7 display diagnostics: cumulative guest frames and the last sample time. */
+    private long ios7StatsAt, ios7Frames;
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
@@ -129,6 +131,7 @@ public class HostedScreenActivity extends Activity {
                 return;
             }
             pollCover();
+            pollIos7DisplayStats();
             pollBrightness();
             pollSmallWindow();
             pollOtherScreen();
@@ -775,6 +778,39 @@ public class HostedScreenActivity extends Activity {
         return c;
     }
 
+    /** Samples the guest display's native frame counter without writing a log line on every UI poll. */
+    private void pollIos7DisplayStats() {
+        if (!HostedService.system().ios7() || preview || screenView == null) {
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (ios7StatsAt == 0) {
+            ios7StatsAt = now;
+            long[] initial = screenView.displayStats();
+            ios7Frames = initial.length > 0 ? initial[0] : 0;
+            Log.i(TAG, "iOS7 display: diagnostics started; connected=" + screenView.connected()
+                    + ", frame=" + screenView.frameWidth() + "x" + screenView.frameHeight()
+                    + ", view=" + screenView.getWidth() + "x" + screenView.getHeight());
+            return;
+        }
+        long elapsed = now - ios7StatsAt;
+        if (elapsed < 2000) {
+            return;
+        }
+        long[] stats = screenView.displayStats();
+        long frames = stats.length > 0 ? stats[0] : 0;
+        double fps = frames >= ios7Frames ? (frames - ios7Frames) * 1000.0 / elapsed : 0.0;
+        Log.i(TAG, String.format(java.util.Locale.ROOT,
+                "iOS7 display: %.1f FPS; connected=%s; firstFrame=%s; frame=%dx%d; view=%dx%d; lockMs=%.1f; copyMs=%.1f; copiedPixels=%d",
+                fps, screenView.connected(), screenView.showsFrame(), screenView.frameWidth(), screenView.frameHeight(),
+                screenView.getWidth(), screenView.getHeight(),
+                stats.length > 1 ? stats[1] / 1_000_000.0 : 0.0,
+                stats.length > 2 ? stats[2] / 1_000_000.0 : 0.0,
+                stats.length > 3 ? stats[3] : 0));
+        ios7StatsAt = now;
+        ios7Frames = frames;
+    }
+
     private void pollCover() {
         // while the way back plays (or is about to), the cover stays as it was: the session's files of a run that goes down are
         // no start to show
@@ -789,6 +825,11 @@ public class HostedScreenActivity extends Activity {
         // a missing display-power file is "on": xnuhost writes it only at the guest's first change and removes it at its start
         // "ready" counts only from the run's own clearing of the session folder: until then it may be the run before's
         boolean ready = HostedService.sessionIsThisRuns() && new File(session, "ready").exists();
+        // iOS 7 can publish its session-ready marker before the first display frame reaches Android. Do not
+        // uncover the empty Surface during that gap: keep the boot screen up until a real frame is posted.
+        if (HostedService.system().ios7()) {
+            ready = ready && screenView != null && screenView.showsFrame();
+        }
         if (ready && !going()) {
             sawRun = true;
         }
