@@ -1,6 +1,7 @@
 package com.asoft.ios;
 
 import android.app.Activity;
+import android.app.role.RoleManager;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.graphics.Canvas;
@@ -12,6 +13,7 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -49,11 +51,16 @@ public final class Ios7HomeActivity extends Activity {
      * Merely installing A Soft Ware must never change the phone's navigation behavior.
      */
     static boolean isDefaultHome(android.content.Context context) {
-        List<ResolveInfo> homes = new ArrayList<>();
-        android.content.ComponentName selected = context.getPackageManager().getHomeActivities(homes);
-        return selected != null
-                && context.getPackageName().equals(selected.getPackageName())
-                && Ios7HomeActivity.class.getName().equals(selected.getClassName());
+        if (Build.VERSION.SDK_INT >= 29) {
+            RoleManager roles = context.getSystemService(RoleManager.class);
+            return roles != null && roles.isRoleHeld(RoleManager.ROLE_HOME);
+        }
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo selected = context.getPackageManager().resolveActivity(home,
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        return selected != null && selected.activityInfo != null
+                && context.getPackageName().equals(selected.activityInfo.packageName)
+                && Ios7HomeActivity.class.getName().equals(selected.activityInfo.name);
     }
 
     @Override protected void onResume() {
