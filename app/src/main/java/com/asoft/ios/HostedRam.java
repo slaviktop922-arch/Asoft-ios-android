@@ -62,9 +62,17 @@ final class HostedRam {
         return false;
     }
 
-    /** Whether @mib can be picked for @s on a phone of @totalBytes: it fits, or it stays open with the warning. */
+    /**
+     * Whether @mib can be picked: it fits, is the phone's default, or is below a larger choice kept open with a warning.
+     * This keeps the default selectable after a larger choice was made.
+     */
     static boolean selectable(HostedSystem s, int mib, long totalBytes) {
-        return offers(s, mib) && (fits(totalBytes, mib) || openAnyway(s, mib));
+        if (!offers(s, mib)) return false;
+        if (fits(totalBytes, mib) || mib == defaultFor(s, totalBytes)) return true;
+        for (int choice : choices(s)) {
+            if (choice >= mib && openAnyway(s, choice)) return true;
+        }
+        return false;
     }
 
     /** What @s offers, smallest first (a copy). */
@@ -187,8 +195,8 @@ final class HostedRam {
      * phone, that it has not. A size that does not fit says why instead ({@link #reason}).
      */
     static String label(HostedSystem s, int mib, int defaultMiB, long totalBytes) {
-        if (!fits(totalBytes, mib)) {
-            return gb(mib) + (openAnyway(s, mib) ? ": " + warning(s, mib, totalBytes) : ": " + reason(mib, totalBytes));
+        if (!fits(totalBytes, mib) && mib != defaultMiB) {
+            return gb(mib) + (selectable(s, mib, totalBytes) ? ": " + warning(s, mib, totalBytes) : ": " + reason(mib, totalBytes));
         }
         return gb(mib) + " (" + relation(s.shortName, mib, defaultMiB) + (triedOnPhone(s, mib) ? "" : ", not tried on a phone yet") + ")";
     }
