@@ -1110,6 +1110,7 @@ public class HostedService extends Service {
         // like the installer's; a failure stops the run (the guest's GPU reads all ones after it) and is kept, so the next start
         // draws on the CPU (HostedDevice.setVulkanFailed)
         Ipa27.Follower gpuLog = vulkanRun ? new Ipa27.Follower(new File(HostedRun.out(root), HostedRun.LOG), "") : null;
+        HostedRun.VulkanWatch gpuWatch = new HostedRun.VulkanWatch();
         String vulkanLost = null;
         long vulkanLostAt = 0;
         boolean vulkanStopped = false;
