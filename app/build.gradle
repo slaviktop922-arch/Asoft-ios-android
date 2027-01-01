@@ -263,6 +263,12 @@ tasks.matching { it.name ==~ /package(Debug|Release)/ }.configureEach { dependsO
 // run time, not from the class path. Both are declared here, or a change of a script alone would leave the tests
 // "up to date" and not run.
 tasks.withType(Test).configureEach {
+    // Log individual test events so CI shows progress and the last test started if a regression stalls.
+    testLogging {
+        events "started", "passed", "failed", "skipped"
+        exceptionFormat "short"
+    }
+    maxParallelForks = 1
     // They also read setup/, ports/, tools/ and the sources from the repository. A list of those would miss the next one, and a changed
     // pin alone left the tests "up to date" (2026-12-23): they run every time.
     outputs.upToDateWhen { false }

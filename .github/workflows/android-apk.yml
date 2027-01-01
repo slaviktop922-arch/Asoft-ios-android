@@ -1,16 +1,12 @@
 name: Build Android APK
 
 on:
+  push:
+    branches:
+      - ci/native-libs-from-official-apk
+      - fix/ios-boot-performance
   workflow_dispatch:
-    inputs:
-      native_bundle_url:
-        description: "HTTPS URL to a tar.gz containing the four pinned native libraries"
-        required: true
-        type: string
-      native_bundle_sha256:
-        description: "SHA-256 of the native bundle archive"
-        required: true
-        type: string
+
 permissions:
   contents: read
 
@@ -32,35 +28,68 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Use the Android SDK preinstalled on the runner
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          test -x "$SDK/cmdline-tools/16.0/bin/sdkmanager" || test -x "$SDK/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          if [[ -x "$SDK/cmdline-tools/16.0/bin/sdkmanager" ]]; then
+            echo "$SDK/cmdline-tools/16.0/bin" >> "$GITHUB_PATH"
+          else
+            echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Install Android native toolchains
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.13846066" "cmake;3.22.1"
+          set -euo pipefail
+          # sdkmanager exits after its final prompt; ignore SIGPIPE from yes, but keep sdkmanager's status.
+          set +o pipefail
+          yes | sdkmanager --licenses
+          yes | sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.13846066" "cmake;3.22.1"
+          set -o pipefail
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/29.0.13846066" >> "$GITHUB_ENV"
 
-      - name: Download pinned native build inputs
-        env:
-          NATIVE_BUNDLE_URL: ${{ inputs.native_bundle_url }}
-          NATIVE_BUNDLE_SHA256: ${{ inputs.native_bundle_sha256 }}
+      - name: Run focused JVM regression tests
+        timeout-minutes: 7
         run: |
           set -euo pipefail
-          if [[ -z "${NATIVE_BUNDLE_URL:-}" || -z "${NATIVE_BUNDLE_SHA256:-}" ]]; then
-            echo "::error::Native inputs are not included in Git. Run this workflow manually and provide the HTTPS bundle URL and its SHA-256."
-            exit 1
-          fi
-          [[ "$NATIVE_BUNDLE_URL" == https://* ]] || { echo "::error::Only HTTPS bundle URLs are accepted."; exit 1; }
-          mkdir -p "$RUNNER_TEMP/asoft-native" app/src/oneios/jniLibs/arm64-v8a
-          curl --fail --location --retry 3 --retry-delay 2 "$NATIVE_BUNDLE_URL" -o "$RUNNER_TEMP/asoft-native.tar.gz"
-          echo "$NATIVE_BUNDLE_SHA256  $RUNNER_TEMP/asoft-native.tar.gz" | sha256sum --check -
-          tar -xzf "$RUNNER_TEMP/asoft-native.tar.gz" -C "$RUNNER_TEMP/asoft-native"
-          for lib in libxnuhost.so liboneiosaudio.so libioslog.so libasoftsetup.so; do
-            file="$(find "$RUNNER_TEMP/asoft-native" -type f -name "$lib" -print -quit)"
-            [[ -n "$file" ]] || { echo "::error::Native bundle is missing $lib"; exit 1; }
-            cp "$file" app/src/oneios/jniLibs/arm64-v8a/"$lib"
-          done
-          ls -lh app/src/oneios/jniLibs/arm64-v8a/
+          sed -i '/^org.gradle.java.home=/d' gradle.properties
+          chmod +x ./gradlew
+          timeout --signal=TERM --kill-after=20s 5m ./gradlew --no-daemon --stacktrace --console=plain --info testDebugUnitTest --tests com.asoft.ios.AppExitHostedSystemTest --tests com.asoft.ios.HostedExitLineTest --tests com.asoft.ios.HostedIos16Test --tests com.asoft.ios.AdbMdnsTest --tests com.asoft.ios.HostedGateTest --tests com.asoft.ios.HostedGpuNoteTest --tests com.asoft.ios.HostedIos7Test --tests com.asoft.ios.HostedIos7SetupTest --tests com.asoft.ios.HostedRamTest --tests com.asoft.ios.HostedRamChoiceTest --tests com.asoft.ios.HostedRunTest --tests com.asoft.ios.HostedPacingTest
+
+      - name: Download and verify official native runtime
+        run: |
+          set -euo pipefail
+          APK_URL="https://github.com/alpersamur3/asoft-ios-android/releases/download/v0.2.3/ASoftware-iOS-Android-0.2.3.apk"
+          APK_SHA256="9186fadcca1bfdbb2df922d648b8ffccbc88c787df0249be893985c4c64bca79"
+          APK="$RUNNER_TEMP/asoft-upstream-0.2.3.apk"
+          OUT="app/src/oneios/jniLibs/arm64-v8a"
+
+          mkdir -p "$OUT"
+          curl --fail --location --retry 3 --retry-delay 2 "$APK_URL" -o "$APK"
+          echo "$APK_SHA256  $APK" | sha256sum --check -
+
+          extract_and_check() {
+            local name="$1" expected="$2"
+            unzip -p "$APK" "lib/arm64-v8a/$name" > "$OUT/$name"
+            test -s "$OUT/$name"
+            local actual
+            actual="$(sha256sum "$OUT/$name" | cut -d' ' -f1)"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::$name hash mismatch: got $actual, expected $expected"
+              exit 1
+            fi
+            echo "Verified $name ($actual)"
+          }
+
+          # These are the exact native-file pins recorded by this app's runtime manifests.
+          extract_and_check "libxnuhost.so" "773677cbd1128c0491a29af49937c8e8248332aad33084861dbbb2213a5beaac"
+          extract_and_check "liboneiosaudio.so" "3b265bb1c0373cd20b40089a0ac8754045d6e971e2e2ce118eed2cb3089ebee4"
+          extract_and_check "libioslog.so" "977fe50d0ee55cc8db6a2b01056c10cf716d620336956aa974083743110b4652"
+          extract_and_check "libasoftsetup.so" "051220a89defcbea45ddcc945e9b5114266062e9fb6f3ec99928bb7eb1705e42"
+          ls -lh "$OUT"
 
       - name: Restore setup plans
         run: bash pull-setup.sh
@@ -71,17 +100,56 @@ jobs:
           sudo apt-get install -y meson ninja-build
           ASOFT_BUILD_LOCKED=1 NDK="$ANDROID_NDK_HOME" WORK="$RUNNER_TEMP/dav1d-build" bash tools/build-dav1d.sh
 
-      - name: Build debug APK
+      - name: Configure persistent Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing required repository secret: $name"
+              exit 1
+            fi
+          done
+
+          KEYSTORE="$RUNNER_TEMP/asoft-release.jks"
+          SIGNING_PROPS="$RUNNER_TEMP/asoft-release.properties"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+
+          {
+            printf 'storeFile=%s\n' "$KEYSTORE"
+            printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$ANDROID_KEY_PASSWORD"
+          } > "$SIGNING_PROPS"
+          chmod 600 "$SIGNING_PROPS"
+          echo "ASOFT_SIGNING=$SIGNING_PROPS" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        run: |
+          set -euo pipefail
           # The checked-in JDK path is for the original developer's Windows machine.
           sed -i '/^org.gradle.java.home=/d' gradle.properties
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          ./gradlew --no-daemon --stacktrace assembleRelease
+
+      - name: Verify APK signature
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          "$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          echo "Signed APK: $APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: asoft-ios-android-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/*.apk
+          name: asoft-ios-android-release-${{ github.run_number }}
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14

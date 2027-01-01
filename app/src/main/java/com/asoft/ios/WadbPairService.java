@@ -33,6 +33,7 @@ public class WadbPairService extends Service {
 
     private AdbMdns mdns;
     private volatile int port = -1;
+    private volatile String host = "";
     private volatile boolean pairing, done;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable giveUp = () -> finish("Pairing stopped: no code came in ten minutes. Start it again from the app.");
@@ -133,18 +134,37 @@ public class WadbPairService extends Service {
         if (mdns != null) {
             return;
         }
-        mdns = new AdbMdns(this, AdbMdns.PAIRING, p -> main.post(() -> {
-            if (done || pairing) {
-                return;
+        mdns = new AdbMdns(this, AdbMdns.PAIRING, new AdbMdns.Listener() {
+            @Override
+            public void port(int p) {
+                main.post(() -> {
+                    if (done || pairing) {
+                        return;
+                    }
+                    if (p <= 0) {
+                        port = -1;
+                        host = "";
+                        portFound = false;
+                        show(SEARCHING, false);
+                    }
+                });
             }
-            port = p;
-            portFound = p > 0;
-            if (p > 0) {
-                show("The pairing dialog is open: type its six digits here (Enter the code).", true);
-            } else {
-                show(SEARCHING, false);
+
+            @Override
+            public void service(java.net.InetAddress address, int p) {
+                main.post(() -> {
+                    if (done || pairing) {
+                        return;
+                    }
+                    port = p;
+                    host = AdbMdns.hostText(address);
+                    portFound = p > 0 && !host.isEmpty();
+                    if (portFound) {
+                        show("The pairing dialog is open: type its six digits here (Enter the code).", true);
+                    }
+                });
             }
-        }));
+        });
         mdns.start();
     }
 
@@ -185,7 +205,18 @@ public class WadbPairService extends Service {
             String said;
             boolean ok = false;
             try {
-                WirelessAdb.pair(this, usePort, code);
+                String targetHost = host;
+                int targetPort = usePort;
+                if (targetHost == null || targetHost.isEmpty()) {
+                    AdbMdns.Endpoint endpoint = AdbMdns.findEndpoint(this, AdbMdns.PAIRING, 2_000);
+                    if (endpoint != null) {
+                        targetHost = AdbMdns.hostText(endpoint.host);
+                        if (targetPort <= 0) {
+                            targetPort = endpoint.port;
+                        }
+                    }
+                }
+                WirelessAdb.pair(this, targetHost, targetPort, code);
                 ok = true;
                 MemoryCleaner.setEnabled(this, true);
                 String out;
@@ -212,6 +243,7 @@ public class WadbPairService extends Service {
                     finish(text);
                 } else if (!done) {
                     port = -1;      // that dialog is gone; its successor is announced anew
+                    host = "";
                     portFound = false;
                     show(text, false);
                 }
@@ -224,6 +256,7 @@ public class WadbPairService extends Service {
         done = true;
         state = null;
         portFound = false;
+        host = "";
         main.removeCallbacks(giveUp);
         if (mdns != null) {
             mdns.stop();

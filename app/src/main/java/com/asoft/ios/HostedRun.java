@@ -488,8 +488,9 @@ final class HostedRun {
         if (zone != null) {
             a.add(zone);
         }
-        a.add("boot-args-add=asoft-exec-log=1");
-        a.add("boot-args-add=asoft-exit-log=1");
+        // Keep per-process diagnostic logging out of normal iOS 16 boots: exec-log can emit
+        // a large number of lines during launchd startup and adds avoidable guest I/O.
+        // Developers can still opt in through dev-args.txt when diagnosing a boot.
         a.add("boot-args-add=asoft-display-ppi=458");
         return a;
     }
@@ -521,8 +522,8 @@ final class HostedRun {
         if (zone != null) {
             a.add(zone);
         }
-        a.add("boot-args-add=asoft-exec-log=1");
-        a.add("boot-args-add=asoft-exit-log=1");
+        // Keep per-process exec/exit tracing out of normal iOS 7 boots: it produces continuous guest log I/O
+        // and can stall the low-power A7-era userspace. Developers can opt in through dev-args.txt when diagnosing.
         a.add("boot-args-add=asoft-display-ppi=326");
         a.add("boot-args-add=iosurface_debug=0x14");
         // configd names en0 through IONetworkStack, which wants an entitlement iOS 7's has not (as iOS 16's; the engine adds it there)
@@ -1127,6 +1128,26 @@ final class HostedRun {
         return null;
     }
 
+    /** The engine's monotonic timestamp, in ms, when it selected the graphics backend; -1 when no GPU line is present. */
+    static long gpuInitMs(String head) {
+        if (head == null) {
+            return -1;
+        }
+        for (String line : head.split("\\n")) {
+            if (line.contains(GPU_ON) || line.contains(GPU_OFF) || line.contains(GPU_VULKAN)) {
+                int open = line.indexOf('['), close = line.indexOf(']', open + 1);
+                if (open >= 0 && close > open) {
+                    try {
+                        return Math.round(Double.parseDouble(line.substring(open + 1, close).trim()) * 1000.0);
+                    } catch (NumberFormatException ignored) {
+                        return -1;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
     /** {@link #gpuNote} of the first {@link #GPU_HEAD_BYTES} of @log; null when it cannot be read or says nothing. */
     static String gpuNote(File log) {
         try (InputStream in = new FileInputStream(log)) {
@@ -1138,6 +1159,20 @@ final class HostedRun {
             return gpuNote(new String(b, 0, n, StandardCharsets.UTF_8));
         } catch (IOException e) {
             return null;
+        }
+    }
+
+    /** The backend-selection timestamp from the first {@link #GPU_HEAD_BYTES} of @log; -1 when unavailable. */
+    static long gpuInitMs(File log) {
+        try (InputStream in = new FileInputStream(log)) {
+            byte[] b = new byte[GPU_HEAD_BYTES];
+            int n = 0, r;
+            while (n < b.length && (r = in.read(b, n, GPU_HEAD_BYTES - n)) > 0) {
+                n += r;
+            }
+            return gpuInitMs(new String(b, 0, n, StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            return -1;
         }
     }
 

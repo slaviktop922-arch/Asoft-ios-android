@@ -1012,10 +1012,13 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
 
   unsigned long frames = 0;
   uint64_t since = now_ns(), noted_shown = 0, noted_back = 0;
+  uint64_t received = 0, sequence_gaps = 0, max_sequence_gap = 0, coalesced = 0;
+  uint64_t last_message_ns = 0, max_message_interval_ns = 0;
   const int goggles = goggles_fd();
   bool again = goggles_wanted();                   // the goggles' picture is to be drawn anew from the buffer shown last
   int last = -1;                                   // that buffer
   uint32_t last_seq = 0;
+  bool have_sequence = false;
   for (;;) {
     struct pollfd fds[3] = { { c->fd, POLLIN, 0 }, { c->evfd, POLLIN, 0 }, { goggles, POLLIN, 0 } };
     int ready = poll(fds, 3, again && last >= 0 ? 2 : -1);
@@ -1037,10 +1040,56 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
     if (n == (ssize_t)sizeof m && !memcmp(m.magic, "XHD1", 4)) { LOGI("screen: ring: a new hello: connecting again"); result = 0; break; }
     if (n == (ssize_t)sizeof m && !memcmp(m.magic, "XHDW", 4)) { pace_start(layer, gen, m.a, m.b, m.c); continue; }
     if (n != (ssize_t)sizeof m || memcmp(m.magic, "XHDS", 4) || m.a >= made) continue;          // flushes: the memfd's, not shown now
+
+    // Keep only the newest frame that has not yet been submitted to SurfaceFlinger. Older queued
+    // frames have never been sampled by the compositor, so they can be returned immediately without
+    // a release fence. This prevents a slow Android compositor from displaying a growing backlog.
     unsigned index = m.a;
     uint32_t seq = m.b;
+    for (;;) {
+      const uint64_t message_ns = now_ns();
+      received++;
+      if (have_sequence) {
+        const uint32_t delta = seq - last_seq;
+        if (delta > 1 && delta < 0x80000000u) {
+          const uint64_t gap = (uint64_t)delta - 1;
+          sequence_gaps += gap;
+          if (gap > max_sequence_gap) max_sequence_gap = gap;
+        }
+      }
+      if (last_message_ns && message_ns - last_message_ns > max_message_interval_ns)
+        max_message_interval_ns = message_ns - last_message_ns;
+      last_message_ns = message_ns;
+      have_sequence = true;
+      last_seq = seq;
+
+      struct xhd_message next;
+      ssize_t more = recv(c->fd, &next, sizeof next, MSG_DONTWAIT);
+      if (more < 0 && (errno == EAGAIN || errno == EINTR)) break;
+      if (more <= 0) { result = 0; gone = true; break; }
+      if (more == (ssize_t)sizeof next && !memcmp(next.magic, "XHD1", 4)) {
+        LOGI("screen: ring: a new hello: connecting again");
+        result = 0;
+        gone = true;
+        break;
+      }
+      if (more == (ssize_t)sizeof next && !memcmp(next.magic, "XHDW", 4)) {
+        pace_start(layer, gen, next.a, next.b, next.c);
+        continue;
+      }
+      if (more != (ssize_t)sizeof next || memcmp(next.magic, "XHDS", 4) || next.a >= made) continue;
+
+      // This pending frame was never attached to a SurfaceControl transaction: no compositor
+      // release fence is needed. Return it before replacing it with the newer queued frame.
+      pthread_mutex_lock(&g_ring.lock);
+      ring_send_release(index, seq, -1);
+      pthread_mutex_unlock(&g_ring.lock);
+      coalesced++;
+      index = next.a;
+      seq = next.b;
+    }
+    if (gone) break;
     last = (int)index;
-    last_seq = seq;
     if (goggles_wanted()) {
       int shown = ring_show_goggles(c, layer, buffers[index], index, gen, seq, true, set_release);
       again = shown == GOGGLES_NONE_FREE;
@@ -1083,9 +1132,16 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
       uint64_t shown = g_ring.shown, back = g_ring.back;
       if (c->translucent) ring_alpha_row();
       pthread_mutex_unlock(&g_ring.lock);
-      LOGI("screen: ring: %llu frames shown in %.1f s, %llu buffers given back", (unsigned long long)(shown - noted_shown),
-           (double)(now - since) / 1e9, (unsigned long long)(back - noted_back));
+      LOGI("screen: ring: %llu frames shown in %.1f s, %llu buffers given back",
+           (unsigned long long)(shown - noted_shown), (double)(now - since) / 1e9,
+           (unsigned long long)(back - noted_back));
+      LOGI("screen: ring: received=%llu coalesced=%llu sequence-gaps=%llu max-gap=%llu max-message-interval=%.2f ms",
+           (unsigned long long)received, (unsigned long long)coalesced, (unsigned long long)sequence_gaps,
+           (unsigned long long)max_sequence_gap, (double)max_message_interval_ns / 1e6);
       noted_shown = shown; noted_back = back;
+      received = coalesced = sequence_gaps = max_sequence_gap = max_message_interval_ns = 0;
+      last_message_ns = 0;
+      have_sequence = false;
       since = now;
     }
   }

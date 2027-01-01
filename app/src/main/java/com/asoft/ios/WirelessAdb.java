@@ -24,7 +24,7 @@ import java.security.GeneralSecurityException;
  * "Paired devices" until it is removed there).
  */
 final class WirelessAdb {
-    private static final String PREFS = "asoft", PAIRED = "wadb-paired", PORT = "wadb-port", REFUSED = "wadb-refused";
+    private static final String PREFS = "asoft", PAIRED = "wadb-paired", PORT = "wadb-port", HOST = "wadb-host", REFUSED = "wadb-refused";
     private static final Object LOCK = new Object();
     /**
      * Written under LOCK only; read without it by {@link #connected()}, which the settings screen asks every 1.5 s
@@ -124,15 +124,18 @@ final class WirelessAdb {
      * Pairs the app's key with the pairing dialog at @port of this phone, with its six digits. Throws
      * AdbPairing.WrongCode for a code that did not match (the dialog is gone then: the next try needs a new one).
      */
-    static void pair(Context c, int port, String code) throws IOException {
+    static void pair(Context c, String host, int port, String code) throws IOException {
+        if (host == null || host.trim().isEmpty()) {
+            throw new IOException("the pairing service's device address was not resolved; reopen the pairing dialog");
+        }
         AdbKey key;
         try {
             key = AdbKey.of(dir(c));
         } catch (GeneralSecurityException e) {
             throw new IOException("no adb key: " + e.getMessage(), e);
         }
-        String id = AdbPairing.pair(key, name(c), "127.0.0.1", port, code);
-        prefs(c).edit().putBoolean(PAIRED, true).putBoolean(REFUSED, false).commit();
+        String id = AdbPairing.pair(key, name(c), host, port, code);
+        prefs(c).edit().putBoolean(PAIRED, true).putBoolean(REFUSED, false).putString(HOST, host).commit();
         epoch++;
         AppLog.note(c, "wireless adb: paired with this phone (" + id + ") as " + name(c));
         synchronized (LOCK) {
@@ -140,12 +143,21 @@ final class WirelessAdb {
         }
     }
 
+    /** Compatibility entry point: resolve the pairing service instead of assuming that adbd listens on loopback. */
+    static void pair(Context c, int port, String code) throws IOException {
+        AdbMdns.Endpoint endpoint = AdbMdns.findEndpoint(c, AdbMdns.PAIRING, SEARCH_MS);
+        if (endpoint == null) {
+            throw new IOException("the pairing service's device address was not found over mDNS");
+        }
+        pair(c, AdbMdns.hostText(endpoint.host), port > 0 ? port : endpoint.port, code);
+    }
+
     /** Forgets the pairing on the app's side: the key is deleted. Settings keeps its entry until removed there. */
     static void unpair(Context c) {
         synchronized (LOCK) {
             close();
             AdbKey.delete(dir(c));
-            prefs(c).edit().remove(PAIRED).remove(PORT).remove(REFUSED).commit();
+            prefs(c).edit().remove(PAIRED).remove(PORT).remove(HOST).remove(REFUSED).commit();
             lastError = null;
             epoch++;
         }
@@ -179,14 +191,15 @@ final class WirelessAdb {
             throw new IOException("no adb key: " + e.getMessage(), e);
         }
         int last = prefs(c).getInt(PORT, -1);
-        if (last > 0) {
+        String lastHost = prefs(c).getString(HOST, "");
+        if (last > 0 && !lastHost.isEmpty()) {
             try {
-                conn = AdbConnection.open(key, "127.0.0.1", last, 3_000);
+                conn = AdbConnection.open(key, lastHost, last, 3_000);
                 return conn;
             } catch (AdbConnection.NotPaired e) {
                 throw e;
             } catch (IOException e) {
-                // Wireless debugging was switched off and on since: another port now
+                // Wireless debugging was switched off and on since: resolve its current address and port
             }
         }
         // Known to be off (after a phone restart, until the user turns it on again): no announcement will come, so
@@ -194,13 +207,14 @@ final class WirelessAdb {
         if (knownOff(setting(c))) {
             throw new IOException("Wireless debugging is off (Settings > Developer options)");
         }
-        int port = AdbMdns.find(c, AdbMdns.CONNECT, searchMs);
-        if (port <= 0) {
+        AdbMdns.Endpoint endpoint = AdbMdns.findEndpoint(c, AdbMdns.CONNECT, searchMs);
+        if (endpoint == null) {
             throw new IOException(switchedOn(c) == 0 ? "Wireless debugging is off (Settings > Developer options)"
-                    : "Wireless debugging's port was not found: is it on, and the phone on Wi-Fi?");
+                    : "Wireless debugging's device address and port were not found: is it on, and the phone on Wi-Fi?");
         }
-        conn = AdbConnection.open(key, "127.0.0.1", port, 5_000);
-        prefs(c).edit().putInt(PORT, port).apply();
+        String host = AdbMdns.hostText(endpoint.host);
+        conn = AdbConnection.open(key, host, endpoint.port, 5_000);
+        prefs(c).edit().putString(HOST, host).putInt(PORT, endpoint.port).apply();
         return conn;
     }
 

@@ -97,6 +97,11 @@ final class HostedScreenView extends SurfaceView implements SurfaceHolder.Callba
         return screen.showsFrame();
     }
 
+    /** Native display counters: frames posted, lock time, copy time and copied pixels. */
+    long[] displayStats() {
+        return screen.stats();
+    }
+
     /** Ends the display thread and the input thread; the view is not used afterwards. */
     void release() {
         getHolder().removeCallback(this);

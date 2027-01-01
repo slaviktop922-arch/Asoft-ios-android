@@ -12,6 +12,17 @@ import org.junit.Test;
 public final class AdbMdnsTest {
 
     @Test
+    public void numericHostTextPreservesTheResolvedDeviceAddress() throws Exception {
+        InetAddress address = InetAddress.getByName("192.168.1.23");
+        assertTrue("192.168.1.23".equals(AdbMdns.hostText(address)));
+    }
+
+    @Test
+    public void unresolvedHostTextIsEmpty() {
+        assertTrue(AdbMdns.hostText(null).isEmpty());
+    }
+
+    @Test
     public void nullAddressIsNotOwn() {
         assertFalse(AdbMdns.ownAddress(null, Collections.emptyList()));
     }

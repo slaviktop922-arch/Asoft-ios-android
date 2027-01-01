@@ -200,6 +200,7 @@ final class HostedGuestPanel implements HomeSystem {
         }
         if (sys.ios7()) {
             rows.add(Row.of("Phone around the screen", HostedPrefs.PHONE_FRAMES[HostedPrefs.phoneFrame(activity)], this::choosePhoneFrame));
+            rows.add(Row.of("Make A Soft Ware the home screen", "Choose as Android launcher", () -> activity.startActivity(new android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS))));
         }
         if (sys.duo()) {
             DuoRows.add(activity, rows, this::check);

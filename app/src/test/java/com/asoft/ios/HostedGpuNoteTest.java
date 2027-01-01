@@ -22,6 +22,15 @@ public class HostedGpuNoteTest {
     }
 
     @Test
+    public void backendSelectionTimeComesFromTheEngineMonotonicTimestamp() {
+        assertEquals(1204, HostedRun.gpuInitMs(ON));
+        assertEquals(1100, HostedRun.gpuInitMs("[     1.100] I gpu: 2D only: /dev/kgsl-3d0: Permission denied\n"));
+        assertEquals(301, HostedRun.gpuInitMs("[     0.300] I gpu-host: started libasoftgpuhost.so (pid 9)\n"
+                + "[     0.301] I gpu: asoft-gpu=remote: /arm-io/reims-gpu\n"));
+        assertEquals(-1, HostedRun.gpuInitMs("no graphics backend line"));
+    }
+
+    @Test
     public void theTwoDLineSaysWhy() {
         assertEquals("gpu: 2D only, iOS draws on the CPU: /dev/kgsl-3d0: Permission denied",
                 HostedRun.gpuNote("[     1.100] I gpu: 2D only: /dev/kgsl-3d0: Permission denied\n"));

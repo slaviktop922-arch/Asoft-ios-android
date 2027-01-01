@@ -67,18 +67,18 @@ public class HostedIos7Test {
         assertEquals(Arrays.asList("/e", "--session-abi", "1", "--mode", "overlay", "--image", image.getPath(), "--data", DATA.getPath(),
                 "--session", SESSION.getPath(), "--ram", "3072M", "--display", "shm", "--no-input", "--set", "input-socket=1",
                 "--set", "cpus=4", "--set", "clusters=EEPPPP", "--set", "baseband=off", "--set", "gpu=2d", "--set", "wifi=user",
-                "--set", "boot-args-add=asoft-timezone=Asia/Riyadh asoft-exec-log=1 asoft-exit-log=1 asoft-display-ppi=326 iosurface_debug=0x14"
+                "--set", "boot-args-add=asoft-timezone=Asia/Riyadh asoft-display-ppi=326 iosurface_debug=0x14"
                         + " oneios-grant=configd:com.apple.networking.ionetworkstack.user-client"),
                 HostedRun.joinBootArgsAdd(cmd));
         // on the phone's GPU: no gpu=2d, with or without an add-on in the folder, and the words that publish it
         cmd = HostedRun.command(HostedSystem.IOS7, "/e", image, DATA, SESSION, 3072, HostedRun.ios7BootArgsAdd("Europe/Istanbul", true), false);
         assertFalse(cmd.contains("gpu=2d"));
-        assertTrue(HostedRun.joinBootArgsAdd(cmd).contains("boot-args-add=asoft-timezone=Asia/Riyadh asoft-exec-log=1 asoft-exit-log=1"
+        assertTrue(HostedRun.joinBootArgsAdd(cmd).contains("boot-args-add=asoft-timezone=Asia/Riyadh"
                 + " asoft-display-ppi=326 iosurface_debug=0x14 oneios-grant=configd:com.apple.networking.ionetworkstack.user-client native-source-storage=1 vgpu-3d=1 droidvm-gpu-metal=1 oneios-gpu-metal=1 asoft-memlimit=backboardd:900,*:96"));
         // on the CPU an add-on lying in the folder changes nothing
         assertTrue(new File(image, HostedRun.WATCH_ADDON).createNewFile());
         assertTrue(HostedRun.command(HostedSystem.IOS7, "/e", image, DATA, SESSION, 3072, null, true).contains("gpu=2d"));
-        assertEquals(5, HostedRun.ios7BootArgsAdd("GMT+03:00", false).size());
+        assertEquals(3, HostedRun.ios7BootArgsAdd("GMT+03:00", false).size());
     }
 
     @Test
