@@ -278,7 +278,7 @@ final class HostedPrefs {
 
     /** What iOS 7's running screen has around it: a finish of Phone5s (space grey unless chosen), or PHONE_FRAME_OFF. */
     static int phoneFrame(Context c) {
-        int f = p(c, HostedSystem.IOS7).getInt(KEY_PHONE_FRAME, Phone5s.SPACE_GREY);
+        int f = p(c, HostedSystem.IOS7).getInt(KEY_PHONE_FRAME, PHONE_FRAME_OFF);
         return f >= 0 && f <= PHONE_FRAME_OFF ? f : Phone5s.SPACE_GREY;
     }
 
