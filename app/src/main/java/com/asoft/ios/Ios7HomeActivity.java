@@ -10,21 +10,37 @@ import android.graphics.RadialGradient;
 import android.graphics.LinearGradient;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-/** Lightweight iOS 7-inspired home screen. It is an optional Android launcher, not an iOS replacement. */
+/**
+ * Lightweight iOS 7-inspired Android home screen. It is an optional launcher;
+ * Android remains the operating system and continues to manage apps, calls and notifications.
+ */
 public final class Ios7HomeActivity extends Activity {
+    private static final int PAGE_SIZE = 20;
+    private static final int COLUMNS = 4;
+    private final List<ResolveInfo> apps = new ArrayList<>();
+    private FrameLayout pageHost;
+    private TextView pageDots;
+    private int page;
+    private float downX, downY;
+    private boolean consumeSwipe;
+
     private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
     @Override public void onCreate(Bundle state) {
@@ -35,18 +51,12 @@ public final class Ios7HomeActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG.HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(8), dp(30), dp(8), dp(18));
-        root.setBackground(new SpaceWallpaper());
-        setContentView(root);
 
         Intent query = new Intent(Intent.ACTION_MAIN);
         query.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> apps = new ArrayList<>(getPackageManager().queryIntentActivities(query, 0));
+        apps.addAll(getPackageManager().queryIntentActivities(query, 0));
         Collections.sort(apps, new Comparator<ResolveInfo>() {
             @Override public int compare(ResolveInfo a, ResolveInfo b) {
                 return String.valueOf(a.loadLabel(getPackageManager())).compareToIgnoreCase(
@@ -54,42 +64,44 @@ public final class Ios7HomeActivity extends Activity {
             }
         });
 
-        LinearLayout grid = new LinearLayout(this);
-        grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setGravity(Gravity.TOP);
-        root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(8), dp(30), dp(8), dp(18));
+        root.setBackground(new SpaceWallpaper());
+        setContentView(root);
 
-        int limit = Math.min(apps.size(), 20);
-        for (int start = 0; start < limit; start += 4) {
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            for (int j = start; j < Math.min(start + 4, limit); j++) {
-                ResolveInfo info = apps.get(j);
-                row.addView(makeAppCell(info), new LinearLayout.LayoutParams(0, dp(91), 1));
-            }
-            grid.addView(row, new LinearLayout.LayoutParams(-1, dp(91)));
-        }
+        // Android's real status bar remains visible at the top, with the phone's actual time and indicators.
+        pageHost = new FrameLayout(this);
+        root.addView(pageHost, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        pageDots = new TextView(this);
+        pageDots.setGravity(Gravity.CENTER);
+        pageDots.setTextSize(14);
+        pageDots.setTextColor(Color.WHITE);
+        pageDots.setShadowLayer(dp(2), 0, dp(1), 0xaa000000);
+        root.addView(pageDots, new LinearLayout.LayoutParams(-1, dp(28)));
+        showPage(0, false);
 
         LinearLayout dock = new LinearLayout(this);
         dock.setGravity(Gravity.CENTER);
-        dock.setPadding(dp(4), dp(8), dp(4), dp(8));
-        android.graphics.drawable.GradientDrawable glass = new android.graphics.drawable.GradientDrawable();
-        glass.setColor(0x665ed7e9);
-        glass.setCornerRadius(dp(25));
+        dock.setPadding(dp(4), dp(7), dp(4), dp(5));
+        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x7767d9e9, 0x6652b9da});
+        glass.setCornerRadius(dp(24));
         dock.setBackground(glass);
-        root.addView(dock, new LinearLayout.LayoutParams(-1, dp(102)));
+        root.addView(dock, new LinearLayout.LayoutParams(-1, dp(91)));
 
         List<ResolveInfo> favorites = new ArrayList<>();
-        addByName(favorites, apps, "phone", "dialer");
-        addByName(favorites, apps, "gmail", "mail");
-        addByName(favorites, apps, "chrome", "browser");
-        addByName(favorites, apps, "asoftware", "a soft ware");
+        addByName(favorites, "phone", "dialer");
+        addByName(favorites, "gmail", "mail");
+        addByName(favorites, "chrome", "browser");
+        addByName(favorites, "asoftware", "a soft ware");
         for (ResolveInfo info : favorites) {
             dock.addView(makeDockCell(info), new LinearLayout.LayoutParams(0, -1, 1));
         }
     }
 
-    private void addByName(List<ResolveInfo> out, List<ResolveInfo> apps, String first, String second) {
+    private void addByName(List<ResolveInfo> out, String first, String second) {
         for (ResolveInfo info : apps) {
             String label = String.valueOf(info.loadLabel(getPackageManager())).toLowerCase();
             if ((label.contains(first) || label.contains(second)) && !out.contains(info)) {
@@ -97,9 +109,69 @@ public final class Ios7HomeActivity extends Activity {
                 return;
             }
         }
-        if (out.size() < 4) {
-            for (ResolveInfo info : apps) if (!out.contains(info)) { out.add(info); return; }
+        for (ResolveInfo info : apps) {
+            if (!out.contains(info)) {
+                out.add(info);
+                return;
+            }
         }
+    }
+
+    private LinearLayout makePage(int index) {
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setGravity(Gravity.TOP);
+        int first = index * PAGE_SIZE;
+        int last = Math.min(first + PAGE_SIZE, apps.size());
+        for (int start = first; start < last; start += COLUMNS) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            for (int j = start; j < Math.min(start + COLUMNS, last); j++) {
+                row.addView(makeAppCell(apps.get(j)), new LinearLayout.LayoutParams(0, dp(92), 1));
+            }
+            grid.addView(row, new LinearLayout.LayoutParams(-1, dp(92)));
+        }
+        return grid;
+    }
+
+    private void showPage(int next, boolean animate) {
+        int count = Math.max(1, (apps.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        page = Math.max(0, Math.min(next, count - 1));
+        pageHost.removeAllViews();
+        pageHost.addView(makePage(page), new FrameLayout.LayoutParams(-1, -1));
+        StringBuilder dots = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            if (i > 0) dots.append("   ");
+            dots.append(i == page ? "●" : "○");
+        }
+        pageDots.setText(dots.toString());
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = event.getX();
+            downY = event.getY();
+            consumeSwipe = false;
+        } else if (action == MotionEvent.ACTION_MOVE && !consumeSwipe) {
+            float dx = event.getX() - downX;
+            float dy = event.getY() - downY;
+            if (Math.abs(dx) > dp(52) && Math.abs(dx) > Math.abs(dy) * 1.25f) {
+                consumeSwipe = true;
+                return true;
+            }
+        } else if (action == MotionEvent.ACTION_UP && consumeSwipe) {
+            float dx = event.getX() - downX;
+            showPage(page + (dx < 0 ? 1 : -1), true);
+            consumeSwipe = false;
+            return true;
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            boolean wasSwipe = consumeSwipe;
+            consumeSwipe = false;
+            if (wasSwipe) return true;
+        }
+        if (consumeSwipe) return true;
+        return super.dispatchTouchEvent(event);
     }
 
     private View makeAppCell(ResolveInfo info) {
@@ -107,22 +179,20 @@ public final class Ios7HomeActivity extends Activity {
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         cell.setPadding(dp(2), dp(3), dp(2), 0);
+
         ImageView icon = new ImageView(this);
         icon.setImageDrawable(info.loadIcon(getPackageManager()));
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        android.graphics.drawable.GradientDrawable tile = new android.graphics.drawable.GradientDrawable();
-        tile.setColor(0x3327b9e9);
-        tile.setCornerRadius(dp(18));
-        icon.setBackground(tile);
-        icon.setPadding(dp(8), dp(8), dp(8), dp(8));
-        cell.addView(icon, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        icon.setBackground(null);
+        cell.addView(icon, new LinearLayout.LayoutParams(dp(64), dp(64)));
+
         TextView label = new TextView(this);
         label.setText(info.loadLabel(getPackageManager()));
         label.setTextColor(Color.WHITE);
         label.setTextSize(11);
         label.setGravity(Gravity.CENTER);
         label.setSingleLine(true);
-        label.setShadowLayer(dp(2), 0, dp(1), 0x99000000);
+        label.setShadowLayer(dp(2), 0, dp(1), 0xaa000000);
         cell.addView(label, new LinearLayout.LayoutParams(-1, dp(22)));
         cell.setOnClickListener(v -> launch(info));
         return cell;
@@ -130,45 +200,58 @@ public final class Ios7HomeActivity extends Activity {
 
     private View makeDockCell(ResolveInfo info) {
         LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER);
         ImageView icon = new ImageView(this);
         icon.setImageDrawable(info.loadIcon(getPackageManager()));
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        cell.addView(icon, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        cell.addView(icon, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        TextView label = new TextView(this);
+        label.setText(info.loadLabel(getPackageManager()));
+        label.setTextColor(Color.WHITE);
+        label.setTextSize(9);
+        label.setGravity(Gravity.CENTER);
+        label.setSingleLine(true);
+        cell.addView(label, new LinearLayout.LayoutParams(-1, dp(18)));
         cell.setOnClickListener(v -> launch(info));
         return cell;
     }
 
     private void launch(ResolveInfo info) {
         Intent intent = getPackageManager().getLaunchIntentForPackage(info.activityInfo.packageName);
-        if (intent != null) startActivity(intent);
+        if (intent != null) {
+            try { startActivity(intent); }
+            catch (Exception e) { Toast.makeText(this, "App could not be opened", Toast.LENGTH_SHORT).show(); }
+        }
     }
 
-    /** Small, cached-by-View canvas wallpaper; avoids loading a large bitmap on the launcher. */
+    /** Static deep-space wallpaper: gradient, soft nebula glow and stars, with no animation loop. */
     private final class SpaceWallpaper extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         @Override public void draw(Canvas c) {
             float w = getBounds().width(), h = getBounds().height();
-            paint.setShader(new LinearGradient(0, 0, w * .25f, h,
-                    new int[] {0xff06172f, 0xff123b62, 0xff07162b}, null, Shader.TileMode.CLAMP));
+            paint.setShader(new LinearGradient(0, 0, w * .2f, h,
+                    new int[] {0xff04152e, 0xff0b355a, 0xff08213e, 0xff041329},
+                    new float[] {0f, .38f, .72f, 1f}, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, paint);
-            paint.setShader(new RadialGradient(w * .82f, h * .75f, w * .72f,
-                    new int[] {0x9963b8d0, 0x443e7ea8, 0x00102038}, null, Shader.TileMode.CLAMP));
+            paint.setShader(new RadialGradient(w * .78f, h * .68f, w * .82f,
+                    new int[] {0x9950a3c5, 0x553e6f9d, 0x00304068}, null, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, paint);
-            paint.setShader(new RadialGradient(w * .15f, h * .55f, w * .55f,
-                    new int[] {0x665c8bb0, 0x00203050}, null, Shader.TileMode.CLAMP));
+            paint.setShader(new RadialGradient(w * .18f, h * .45f, w * .65f,
+                    new int[] {0x775b71b7, 0x333b4d87, 0x00203050}, null, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
-            for (int i = 0; i < 150; i++) {
-                float x = ((i * 73) % 997) / 997f * w;
+            for (int i = 0; i < 170; i++) {
+                float x = ((i * 73 + 19) % 997) / 997f * w;
                 float y = ((i * 151 + 29) % 991) / 991f * h;
-                paint.setColor((i % 7 == 0) ? 0xddffffff : 0x88d9edff);
-                paint.setAlpha(90 + (i * 17 % 150));
-                c.drawCircle(x, y, dp((i % 9 == 0) ? 1.4f : .65f), paint);
+                paint.setColor(i % 7 == 0 ? 0xeaffffff : 0xb0dcecff);
+                paint.setAlpha(95 + (i * 17 % 145));
+                c.drawCircle(x, y, dp(i % 11 == 0 ? 1.25f : .6f), paint);
             }
             paint.setAlpha(255);
-            paint.setColor(0x3359c3df);
-            c.drawOval(w * .55f, h * .50f, w * 1.12f, h * 1.08f, paint);
+            paint.setColor(0x2259c3df);
+            c.drawOval(w * .53f, h * .48f, w * 1.10f, h * 1.06f, paint);
+            paint.setShader(null);
         }
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
         @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); invalidateSelf(); }
