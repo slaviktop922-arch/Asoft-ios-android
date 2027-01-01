@@ -144,6 +144,9 @@ final class IpswFetch {
         return stop;
     }
 
+    /** True when the source is a local IPSW file rather than Apple's servers. */
+    boolean fromFile() { return local != null; }
+
     // -- ranges --------------------------------------------------------------------------------
 
     /** The CDN servers in use, for the screen ("3 servers, best 6.1 MB/s"); null for a local source. */
