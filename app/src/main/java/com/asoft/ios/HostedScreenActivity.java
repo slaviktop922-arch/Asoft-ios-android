@@ -360,11 +360,11 @@ public class HostedScreenActivity extends Activity {
             close.setTextSize(30);
             close.setGravity(Gravity.CENTER);
             close.setContentDescription("Close iOS 7 and return to desktop");
-            close.setBackground(new GradientDrawable() {{
-                setShape(GradientDrawable.OVAL);
-                setColor(0xffd93036);
-                setStroke(Math.max(1, Math.round(1.5f * getResources().getDisplayMetrics().density)), 0xfff5a0a3);
-            }});
+            GradientDrawable closeBackground = new GradientDrawable();
+            closeBackground.setShape(GradientDrawable.OVAL);
+            closeBackground.setColor(0xffd93036);
+            closeBackground.setStroke(Math.max(1, Math.round(1.5f * getResources().getDisplayMetrics().density)), 0xfff5a0a3);
+            close.setBackground(closeBackground);
             close.setElevation(12f * getResources().getDisplayMetrics().density);
             close.setOnClickListener(v -> closeIos7ToHome());
             int closeSize = Math.round(46 * getResources().getDisplayMetrics().density);
