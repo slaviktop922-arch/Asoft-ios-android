@@ -398,6 +398,61 @@ final class SetupHostedScreen {
             }
         }, "setup-hosted-ipsw").start();
     }
+    private void onRemove() {
+        said = "";
+        String no = removeRefusal(system);
+        if (no != null) {
+            tell(no);
+            return;
+        }
+        askRemove(a, system, setBytes, "", this::removeNow);
+    }
+
+    /**
+     * Why Remove of @system's set cannot run now (a system or another install uses the files); null when it can. Also asked by the
+     * home cards.
+     */
+    static String removeRefusal(HostedSystem system) {
+        return HostedService.running() ? "Turn " + HostedService.system().name + " off first: "
+                + (HostedService.system() == system ? "its files are in use." : "the phone runs one system at a time.")
+                : SetupService.state.running ? "Another system or install is running: let it finish first." : null;
+    }
+
+    /**
+     * "Remove <system>'s files?": @bytes is what the set takes (0 or less: not known), @extra a paragraph after the text (or ""),
+     * @go what Remove does when confirmed. The setup screen's link and the home cards ask the same.
+     */
+    static void askRemove(Activity a, HostedSystem system, long bytes, String extra, Runnable go) {
+        String size = bytes > 0 ? SetupState.size(bytes) : system.ios27() ? "about 17 GB" : system.ios7() ? "about 2 GB" : "about 20 GB";
+        // what the user is told about the iPhone's data: it stays, but the files it was started from go with the set, and a set made
+        // with other files makes iOS 27 start the iPhone over (HostedStoreSeed)
+        File data = HostedRun.data(HostedRun.root(a, system));
+        boolean store = HostedData.store(data).isFile();
+        new Ask(a)
+                .setTitle("Remove " + system.name + "'s files?")
+                .setMessage(HostedSetupWords.removeText(system, size, store, store ? HostedData.bytes(data, STORE_SIZER) : 0)
+                        + (extra.isEmpty() ? "" : "\n\n" + extra))
+                .setPositiveButton("Remove", (d, w) -> go.run())
+                .setNegativeButton("Keep", null)
+                .show();
+    }
+
+    /** What PhoneSetupHosted.remove deletes, for the size the dialog names and the state line (as the folders it takes). */
+    static List<File> removable(Context c, HostedSystem system) {
+        File root = PhoneSetupHosted.root(c, system);
+        return Arrays.asList(PhoneSetupHosted.work(c, system), HostedSetupCore.inputs(root), HostedRun.image(root), HostedKernelImport.importDir(root));
+    }
+
+    // -- the kernel file
+
+    private void pickKernel(boolean hashes) {
+        if (copying) {
+            return;
+        }
+        a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+                SetupActivity.pickCode(system, hashes));
+    }
+
     /**
      * The file the user picked (SetupActivity.onActivityResult) copied into import/ as kernel.kc, or as kernel.kc.hashes: off
      * the UI thread, through a .part file, and the kernel checked at once (HostedKernelImport.problem) so that a wrong file
