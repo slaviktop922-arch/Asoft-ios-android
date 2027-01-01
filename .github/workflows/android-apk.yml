@@ -122,10 +122,10 @@ jobs:
           chmod 600 "$KEYSTORE"
 
           {
-            printf 'storeFile=%s\\n' "$KEYSTORE"
-            printf 'storePassword=%s\\n' "$ANDROID_KEYSTORE_PASSWORD"
-            printf 'keyAlias=%s\\n' "$ANDROID_KEY_ALIAS"
-            printf 'keyPassword=%s\\n' "$ANDROID_KEY_PASSWORD"
+            printf 'storeFile=%s\n' "$KEYSTORE"
+            printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$ANDROID_KEY_PASSWORD"
           } > "$SIGNING_PROPS"
           chmod 600 "$SIGNING_PROPS"
           echo "ASOFT_SIGNING=$SIGNING_PROPS" >> "$GITHUB_ENV"
