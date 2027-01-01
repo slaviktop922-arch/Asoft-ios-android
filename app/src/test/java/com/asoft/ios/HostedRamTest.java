@@ -140,6 +140,27 @@ public class HostedRamTest {
     }
 
     @Test
+    public void aPhoneDefaultCanAlwaysBeSelectedAgain() {
+        for (long mem : new long[] {7669 * MIB, 7463 * MIB}) {
+            assertFalse(HostedRam.fits(mem, 3072));
+            assertEquals(3072, HostedRam.defaultFor(HostedSystem.IOS27, mem));
+            for (int mib : HostedRam.choices(HostedSystem.IOS27)) {
+                assertTrue(mem + " " + mib, HostedRam.selectable(HostedSystem.IOS27, mib, mem));
+                assertEquals(mib, HostedRam.resolve(HostedSystem.IOS27, mib, mem));
+            }
+            assertEquals("3 GB (default for this phone, not tried on a phone yet)",
+                    HostedRam.label(HostedSystem.IOS27, 3072, 3072, mem));
+            assertTrue(HostedRam.label(HostedSystem.IOS27, 4096, 3072, mem)
+                    .startsWith("4 GB: more than this phone has room for."));
+        }
+        for (long total : PHONES) {
+            for (HostedSystem system : HostedSystem.EVERY) {
+                assertTrue(system.name, HostedRam.selectable(system, HostedRam.defaultFor(system, total), total));
+            }
+        }
+    }
+
+    @Test
     public void onlySizesThatRanOnAPhoneAreNotMarked() {
         assertTrue(HostedRam.triedOnPhone(HostedSystem.IOS27, 4096));
         assertTrue(HostedRam.triedOnPhone(HostedSystem.MACOS, 4096));
