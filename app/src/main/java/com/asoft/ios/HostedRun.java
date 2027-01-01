@@ -844,6 +844,23 @@ final class HostedRun {
         return null;
     }
 
+    /**
+     * The engine ends its GPU helper when the guest itself stops. A "gone" after xnuhost says "stopping" is
+     * therefore not a GPU failure and must not disable Vulkan for the next launch.
+     */
+    static final class VulkanWatch {
+        private boolean stopping;
+
+        String failure(String line) {
+            if (line == null) return null;
+            if (line.contains("xnuhost I stopping: ")) {
+                stopping = true;
+                return null;
+            }
+            return stopping && line.contains(VK_GONE) ? null : vulkanFailure(line);
+        }
+    }
+
     /** The helper's file beside the engine (the native library folder). */
     static File audioHelperFile(File engine) {
         return new File(engine.getAbsoluteFile().getParentFile(), AUDIO_HELPER);
