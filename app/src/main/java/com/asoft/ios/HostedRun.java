@@ -522,8 +522,8 @@ final class HostedRun {
         if (zone != null) {
             a.add(zone);
         }
-        a.add("boot-args-add=asoft-exec-log=1");
-        a.add("boot-args-add=asoft-exit-log=1");
+        // Keep per-process exec/exit tracing out of normal iOS 7 boots: it produces continuous guest log I/O
+        // and can stall the low-power A7-era userspace. Developers can opt in through dev-args.txt when diagnosing.
         a.add("boot-args-add=asoft-display-ppi=326");
         a.add("boot-args-add=iosurface_debug=0x14");
         // configd names en0 through IONetworkStack, which wants an entitlement iOS 7's has not (as iOS 16's; the engine adds it there)
