@@ -708,7 +708,11 @@ public class HostedService extends Service {
         // start command) a record of the run's end should carry
         long appLogAt = new File(AppFiles.runDir(this), "app.txt").length();
         final HostedSystem sys = system;
+        long stageAt = SystemClock.elapsedRealtime();
+        long startLineAt = 0;
+        note("boot timing: run thread entered");
         String why = refusal();
+        bootTiming("preflight checks", stageAt);
         if (why != null) {
             startError(why);
             note("start refused: " + why);
@@ -718,9 +722,11 @@ public class HostedService extends Service {
         }
         // an xnuhost of an earlier run that this process does not follow holds the Data store: it is ended first (and only now, with
         // every check passed: a start that is refused ends nothing and moves no log)
+        stageAt = SystemClock.elapsedRealtime();
         if (!endLeftover()) {
             return;
         }
+        bootTiming("leftover-process check", stageAt);
         File root = HostedRun.root(this, sys);
         int pid;
         int ramMiB = HostedPrefs.ramMiB(this, sys);
@@ -738,6 +744,7 @@ public class HostedService extends Service {
         scan = new HostedReportFacts.Scan();
         runLog = new File(HostedRun.out(root), HostedRun.LOG);
         try {
+            stageAt = SystemClock.elapsedRealtime();
             // the logs move aside only now that the start goes ahead; a run that was cut or lived under 10 s keeps one more generation
             // this system's own run marker and last run length: its logs are the ones rotated here
             HostedRun.prepare(root, HostedRun.keepExtraGeneration(HostedPrefs.runStartedAt(this, sys) != 0, HostedPrefs.lastRunMs(this, sys)));
@@ -748,8 +755,11 @@ public class HostedService extends Service {
             }
             // from this start on the store's marker is the set's seed (kept or started over): the record says so (HostedStoreSeed)
             note("data: " + HostedStoreSeed.started(root));
+            bootTiming("session and data preparation", stageAt);
+            stageAt = SystemClock.elapsedRealtime();
             // the overlay mode's files for the phone's hardware (battery tree before xnuhost starts, vibration while it runs)
             HostedOverlay made = HostedOverlay.start(this, HostedRun.session(root));
+            bootTiming("overlay initialization", stageAt);
             boolean keep;
             synchronized (LOCK) {
                 keep = !destroyed && !IDLE.equals(state);
@@ -765,6 +775,7 @@ public class HostedService extends Service {
                 finishRun();
                 return;
             }
+            stageAt = SystemClock.elapsedRealtime();
             List<String> cmd;
             // the GPU path's two caches by the phone's RAM (RamCaps): drm2kgsl's blob cache as an environment variable below, the Metal
             // plug-in's shader cache as a boot word; both stay the engine's and the plug-in's defaults on a big phone, and a dev-args.txt
@@ -876,6 +887,12 @@ public class HostedService extends Service {
                     // The phone's GPU is the default (HostedPrefs.ios16Metal). CPU drawing for the user's choice, for a phone whose GPU cannot be
                     // used (ownCpuDraw, HostedGate), or, with its own warning and words, for a kernel older than the Metal path needs or an
                     // add-on that could not be had: never a silent fallback (HostedAddon16.draw, fallbackWarning)
+                    int vulkanApi = HostedDevice.vulkanVersion(this);
+                    note("ios16: graphics probe: GPU=" + HostedDevice.gpuFamily()
+                            + ", KGSL node=" + new File("/dev/kgsl-3d0").exists()
+                            + ", Mali node=" + new File("/dev/mali0").exists()
+                            + ", Android Vulkan=" + (vulkanApi > 0 ? HostedGate.vulkanText(vulkanApi) : "not reported")
+                            + ", Vulkan remote rendering is currently wired only for iOS 27");
                     boolean wantMetal = HostedPrefs.ios16Metal(this);
                     String kernelWaits = wantMetal && !ownCpuDraw ? PhoneSetupHosted.metalNeedsKernel(this, sys) : null;
                     boolean addonThere = HostedAddon16.usable(HostedRun.image(root), HostedAddon16.pins(HostedRun.runtimeJson(this)));
@@ -1018,6 +1035,7 @@ public class HostedService extends Service {
                 noteDraw(HostedDevice.cpuDraw(sys) || HostedDevice.vulkanDraw(sys) && !vulkanRun ? HostedReportFacts.CPU
                         : vulkanRun ? HostedReportFacts.VULKAN : HostedReportFacts.METAL, root);
             }
+            bootTiming("graphics and command preparation", stageAt);
             if (sys.duo()) {
                 HostedDuo.configure(cmd, root, debuggableBuild ? HostedPrefs.devArgs(new File(root, HostedPrefs.DEV_ARGS))
                         : java.util.Collections.<String>emptyList());
@@ -1034,14 +1052,17 @@ public class HostedService extends Service {
             }
             String[] env = HostedRun.environment(System.getenv(), getFilesDir(), blobCacheMb);
             // (the app's clock is the one xnuhost stamps its log with: the two logs line up by it)
+            startLineAt = SystemClock.elapsedRealtime();
             note("start (" + sys.name + "): " + String.join(" ", cmd.subList(1, cmd.size())) + " | MemAvailable " + PhoneMemory.available(this) / 1_000_000
                     + " MB, free " + getFilesDir().getUsableSpace() / 1_000_000 + " MB, app clock "
                     + String.format(Locale.ROOT, "%.1f", SystemClock.uptimeMillis() / 1000.0) + " s");
             // the run in flight is marked, so that an app process cut with it is told at the next start (AppExit, HostedExitLine)
             AppExit.beginHosted(this, sys, appLogAt);
             // with the life line: the engine ends the system when this process is gone (render.c)
+            long spawnAt = SystemClock.elapsedRealtime();
             pid = Render.spawnLifeLine(cmd.toArray(new String[0]), env, new File(HostedRun.out(root), HostedRun.LOG).getPath(),
                     getFilesDir().getPath(), false);
+            bootTiming("xnuhost process spawn", spawnAt);
         } catch (IOException | RuntimeException e) {
             note("start failed: " + e);
             String text = sys.name + " did not start: " + e.getMessage();
@@ -1142,8 +1163,11 @@ public class HostedService extends Service {
                         foreground(sys.name + " is running");
                     }
                 }
-                readyS = (int) ((SystemClock.elapsedRealtime() - t0) / 1000);
+                long firstFrameAt = SystemClock.elapsedRealtime();
+                readyS = (int) ((firstFrameAt - t0) / 1000);
                 note("first frame " + readyS + " s after the start");
+                note("boot timing: start-line-to-first-frame " + (firstFrameAt - startLineAt)
+                        + " ms; spawn-to-first-frame " + (firstFrameAt - t0) + " ms");
                 // whether iOS draws on the Adreno or on the CPU: xnuhost wrote it before the boot, in its own log
                 String gpu = HostedRun.gpuNote(new File(HostedRun.out(root), HostedRun.LOG));
                 if (gpu != null) {
@@ -1500,6 +1524,11 @@ public class HostedService extends Service {
 
     void note(String s) {
         AppLog.note(this, "hosted: " + s);
+    }
+
+    /** A monotonic duration for one stage of the app-side boot path. */
+    private void bootTiming(String stage, long startedAt) {
+        note("boot timing: " + stage + " " + (SystemClock.elapsedRealtime() - startedAt) + " ms");
     }
 
     /** The phone's side of HostedLeftover: this app's xnuhost processes in /proc, and the signals. */

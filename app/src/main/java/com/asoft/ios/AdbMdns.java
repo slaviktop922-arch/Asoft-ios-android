@@ -59,7 +59,7 @@ final class AdbMdns {
                 }
             }
         }
-        return host;
+        return null;
     }
 
     private final NsdManager nsd;
