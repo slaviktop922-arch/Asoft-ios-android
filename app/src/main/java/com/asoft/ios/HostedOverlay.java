@@ -11,7 +11,6 @@ import android.os.BatteryManager;
 import android.os.FileObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
@@ -163,32 +162,24 @@ final class HostedOverlay {
      */
     static HostedOverlay start(Context c, File session) {
         HostedOverlay o = new HostedOverlay(c, session);
-        long stageAt = SystemClock.elapsedRealtime();
         o.thread = new HandlerThread("hosted-overlay");
         o.thread.start();
         o.handler = new Handler(o.thread.getLooper());
-        AppLog.note(c, "hosted: boot timing: overlay thread ready " + (SystemClock.elapsedRealtime() - stageAt) + " ms");
-        stageAt = SystemClock.elapsedRealtime();
         try {
             o.startBattery();
         } catch (RuntimeException e) {
             Log.w(TAG, "overlay: battery: " + e);
         }
-        AppLog.note(c, "hosted: boot timing: overlay battery " + (SystemClock.elapsedRealtime() - stageAt) + " ms");
-        stageAt = SystemClock.elapsedRealtime();
         try {
             o.startNetwork();
         } catch (RuntimeException e) {
             Log.w(TAG, "overlay: network: " + e);
         }
-        AppLog.note(c, "hosted: boot timing: overlay network " + (SystemClock.elapsedRealtime() - stageAt) + " ms");
-        stageAt = SystemClock.elapsedRealtime();
         try {
             o.startHaptic();
         } catch (RuntimeException e) {
             Log.w(TAG, "overlay: haptic: " + e);
         }
-        AppLog.note(c, "hosted: boot timing: overlay haptic " + (SystemClock.elapsedRealtime() - stageAt) + " ms");
         return o;
     }
 

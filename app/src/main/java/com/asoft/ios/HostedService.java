@@ -1169,9 +1169,14 @@ public class HostedService extends Service {
                 note("boot timing: start-line-to-first-frame " + (firstFrameAt - startLineAt)
                         + " ms; spawn-to-first-frame " + (firstFrameAt - t0) + " ms");
                 // whether iOS draws on the Adreno or on the CPU: xnuhost wrote it before the boot, in its own log
-                String gpu = HostedRun.gpuNote(new File(HostedRun.out(root), HostedRun.LOG));
+                File engineLog = new File(HostedRun.out(root), HostedRun.LOG);
+                String gpu = HostedRun.gpuNote(engineLog);
                 if (gpu != null) {
                     note(gpu);
+                }
+                long graphicsSelectedAt = HostedRun.gpuInitMs(engineLog);
+                if (graphicsSelectedAt >= 0) {
+                    note("boot timing: graphics backend selected at " + graphicsSelectedAt + " ms after xnuhost start");
                 }
                 HostedPrefs.setLastReadyS(this, sys, readyS);  // the home card's "last start N s"
                 if (metalRun) {

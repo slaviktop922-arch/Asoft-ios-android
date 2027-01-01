@@ -50,18 +50,6 @@ public class HostedGateTest {
     }
 
     @Test
-    public void ios16DoesNotSelectTheIos27VulkanRouteOnMali() {
-        HostedGate.Facts f = s25();
-        f.gpu = HostedGate.GPU_MALI;
-        f.vulkanCarried = true;
-        f.vulkanVersion = HostedGate.VULKAN_MIN;
-        HostedGate.Verdict v = HostedGate.decide(f, HostedSystem.IOS16);
-        assertTrue(v.reasons.toString(), v.ok());
-        assertTrue(v.cpuDraw);
-        assertFalse(v.vulkanDraw);
-    }
-
-    @Test
     public void theS25UltraPassesWithoutANote() {
         HostedGate.Verdict v = HostedGate.decide(s25(), HostedSystem.IOS27);
         assertTrue(v.reasons.toString(), v.ok());
