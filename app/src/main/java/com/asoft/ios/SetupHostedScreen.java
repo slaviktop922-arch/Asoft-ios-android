@@ -209,6 +209,9 @@ final class SetupHostedScreen {
 
     /** Why Set up is refused now (the same words as the other screens use), or null. */
     private String refusal() {
+        if (copyingIpsw()) {
+            return IpswCopy.IOS7.line();
+        }
         if (HostedService.running()) {
             return "Turn " + HostedService.system().name + " off first: the setup needs its memory and its files.";
         }
@@ -232,6 +235,7 @@ final class SetupHostedScreen {
     private void onPrimary() {
         SetupService.State s = SetupService.state;
         said = "";
+        if (system.ios7()) IpswCopy.IOS7.forget();
         boolean mine = system.id.equals(s.target);
         if (s.running && mine) {
             switch (PauseAfter.tap(s.paused, SetupService.pausable(s.step), s.pauseAfter)) {
@@ -341,114 +345,59 @@ final class SetupHostedScreen {
         return system.ios7() && !PhoneSetupHosted.done(c, system, "root") && !HostedIos7.rootFs(root).isFile() && !Ios7Key.there(root);
     }
 
+    private boolean copyingIpsw() {
+        return system.ios7() && IpswCopy.IOS7.running();
+    }
+
     private void pickIpsw() {
-        if (!copying) {
+        if (!copyingIpsw()) {
             a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
                     SetupActivity.PICK_IPSW_7);
         }
     }
 
-    /**
-     * The IPSW the user picked, copied into import/ off the UI thread through a .part file. Only Apple's file by its length is kept;
-     * the fetch step then checks what it takes from it.
-     */
+    /** The picked iOS 7 IPSW is copied off the UI thread; setup waits until the copy is complete. */
     void takeIpsw(Uri uri) {
-        if (copying || plan == null) {
+        Context context = a.getApplicationContext();
+        String no = uri == null ? "the file picker gave no file" : plan == null ? "this build has no iOS 7 setup"
+                : SetupService.state.running ? "a setup is running, let it finish first"
+                : !IpswCopy.IOS7.begin(plan.ipswBytes) ? "another copy is still running" : null;
+        if (no != null) {
+            AppLog.note(context, "setup-hosted: iOS 7: the picked IPSW was not taken: " + no);
+            tell("The IPSW file was not taken: " + no + ".");
             return;
         }
-        copying = true;
-        tell("Copying the IPSW file…");
-        Context c = a.getApplicationContext();
+        said = "";
         long want = plan.ipswBytes;
+        AppLog.note(context, "setup-hosted: iOS 7: copying the picked IPSW, " + want + " bytes expected");
         new Thread(() -> {
-            String say = null;
-            File dir = HostedKernelImport.importDir(PhoneSetupHosted.root(c, system));
+            String failure = null;
+            File dir = HostedKernelImport.importDir(PhoneSetupHosted.root(context, system));
             File to = new File(dir, HostedIos7.PICKED), part = new File(to.getPath() + ".part");
             try {
                 dir.mkdirs();
                 if (dir.getUsableSpace() < want + (long) (HostedSetupWords.MARGIN_GB * 1e9)) {
                     throw new IOException(String.format(Locale.ROOT, "a copy needs about %.1f GB free", want / 1e9));
                 }
-                try (InputStream in = c.getContentResolver().openInputStream(uri)) {
-                    if (in == null) {
-                        throw new IOException("the file cannot be opened");
-                    }
-                    TarIo.copy(in, part);
+                try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IOException("the file cannot be opened");
+                    IpswCopy.IOS7.run(in, part);
                 }
                 if (part.length() != want) {
                     throw new IOException("it is not Apple's IPSW of this version (" + plan.title() + "): " + part.length()
                             + " bytes, not " + want);
                 }
-                if (!part.renameTo(to)) {
-                    throw new IOException("cannot keep " + to.getName());
-                }
+                if (!part.renameTo(to)) throw new IOException("cannot keep " + to.getName());
+                AppLog.note(context, "setup-hosted: iOS 7: the picked IPSW is in");
             } catch (IOException | RuntimeException e) {
                 part.delete();
-                say = "The IPSW file was not taken: " + e.getMessage();
-                AppLog.note(c, "setup-hosted: choosing an IPSW: " + e);
+                failure = "The IPSW file was not taken: " + e.getMessage();
+                AppLog.note(context, "setup-hosted: iOS 7: " + failure);
             } finally {
-                copying = false;
+                IpswCopy.IOS7.end(failure);
             }
-            String shown = say != null ? say : "The IPSW file is taken: Set up uses it.";
-            a.runOnUiThread(() -> tell(shown));
         }, "setup-hosted-ipsw").start();
     }
-
-    private void onRemove() {
-        said = "";
-        String no = removeRefusal(system);
-        if (no != null) {
-            tell(no);
-            return;
-        }
-        askRemove(a, system, setBytes, "", this::removeNow);
-    }
-
-    /**
-     * Why Remove of @system's set cannot run now (a system or another install uses the files); null when it can. Also asked by the
-     * home cards.
-     */
-    static String removeRefusal(HostedSystem system) {
-        return HostedService.running() ? "Turn " + HostedService.system().name + " off first: "
-                + (HostedService.system() == system ? "its files are in use." : "the phone runs one system at a time.")
-                : SetupService.state.running ? "Another system or install is running: let it finish first." : null;
-    }
-
-    /**
-     * "Remove <system>'s files?": @bytes is what the set takes (0 or less: not known), @extra a paragraph after the text (or ""),
-     * @go what Remove does when confirmed. The setup screen's link and the home cards ask the same.
-     */
-    static void askRemove(Activity a, HostedSystem system, long bytes, String extra, Runnable go) {
-        String size = bytes > 0 ? SetupState.size(bytes) : system.ios27() ? "about 17 GB" : system.ios7() ? "about 2 GB" : "about 20 GB";
-        // what the user is told about the iPhone's data: it stays, but the files it was started from go with the set, and a set made
-        // with other files makes iOS 27 start the iPhone over (HostedStoreSeed)
-        File data = HostedRun.data(HostedRun.root(a, system));
-        boolean store = HostedData.store(data).isFile();
-        new Ask(a)
-                .setTitle("Remove " + system.name + "'s files?")
-                .setMessage(HostedSetupWords.removeText(system, size, store, store ? HostedData.bytes(data, STORE_SIZER) : 0)
-                        + (extra.isEmpty() ? "" : "\n\n" + extra))
-                .setPositiveButton("Remove", (d, w) -> go.run())
-                .setNegativeButton("Keep", null)
-                .show();
-    }
-
-    /** What PhoneSetupHosted.remove deletes, for the size the dialog names and the state line (as the folders it takes). */
-    static List<File> removable(Context c, HostedSystem system) {
-        File root = PhoneSetupHosted.root(c, system);
-        return Arrays.asList(PhoneSetupHosted.work(c, system), HostedSetupCore.inputs(root), HostedRun.image(root), HostedKernelImport.importDir(root));
-    }
-
-    // -- the kernel file
-
-    private void pickKernel(boolean hashes) {
-        if (copying) {
-            return;
-        }
-        a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
-                SetupActivity.pickCode(system, hashes));
-    }
-
     /**
      * The file the user picked (SetupActivity.onActivityResult) copied into import/ as kernel.kc, or as kernel.kc.hashes: off
      * the UI thread, through a .part file, and the kernel checked at once (HostedKernelImport.problem) so that a wrong file
@@ -646,6 +595,12 @@ final class SetupHostedScreen {
         } else {
             info = HostedSetupWords.idleInfo(system, plan);
         }
+        boolean copyingIpsw = copyingIpsw();
+        boolean canTakeIpsw = system.ios7() && !there && !running && !other && !removing && !noPlan
+                && !PhoneSetupHosted.done(a, system, "fetch");
+        boolean ipswIn = canTakeIpsw && HostedIos7.localIpsw(PhoneSetupHosted.root(a, system), plan) != null;
+        if (copyingIpsw) info = IpswCopy.IOS7.line();
+        else if (ipswIn && !serviceRuns) info = IpswCopy.taken(plan.downloadBytes() - plan.memberByRole(HostedIos7.ROOT_ROLE).downloadBytes());
         SetupSection.say(sec.info, info, Ui.DIM);
         // short on room is said outside the details: it stops the install
         SetupSection.say(sec.extra, !there && !running && !noPlan && need > 0 && freeBytes < need ? freeLine : "", ORANGE);
@@ -653,17 +608,16 @@ final class SetupHostedScreen {
         File dataDir = HostedRun.data(HostedRun.root(a, system));
         boolean storeThere = !there && !removing && HostedData.store(dataDir).isFile();
         SetupSection.say(storeNote, storeThere ? HostedSetupWords.storeNote(system, HostedData.bytes(dataDir, STORE_SIZER)) : "", Ui.DIM);
-        String err = mine && s.error != null ? s.error : android.os.SystemClock.elapsedRealtime() < saidUntil ? said : "";
+        String notTaken = canTakeIpsw ? IpswCopy.IOS7.failed() : "";
+        String err = !notTaken.isEmpty() ? notTaken : mine && s.error != null ? s.error : android.os.SystemClock.elapsedRealtime() < saidUntil ? said : "";
         // (the kernel's words are the info line's above, not a red error)
         SetupSection.say(sec.error, askKernel && HostedSetupText.kernelAsk(err) ? "" : err, RED);
         chooseKernel.setVisibility(askKernel ? View.VISIBLE : View.GONE);
         chooseKernel.setEnabled(!copying);
         chooseHashes.setVisibility(askKernel ? View.VISIBLE : View.GONE);
         if (chooseIpsw != null) {
-            boolean offer = !there && !running && !other && !removing && !noPlan && !PhoneSetupHosted.done(a, system, "fetch")
-                    && HostedIos7.localIpsw(PhoneSetupHosted.root(a, system), plan) == null;
-            chooseIpsw.setVisibility(offer ? View.VISIBLE : View.GONE);
-            chooseIpsw.setEnabled(!copying);
+            chooseIpsw.setVisibility(canTakeIpsw && !ipswIn && !copyingIpsw ? View.VISIBLE : View.GONE);
+            chooseIpsw.setEnabled(!checkingStart);
         }
         errorButtons.setVisibility(mine && s.error != null && s.record != null && !s.running ? View.VISIBLE : View.GONE);
 
@@ -671,9 +625,9 @@ final class SetupHostedScreen {
         // there the button asks for a pause after the step)
         primary.setText(running ? PauseAfter.label(s.paused, SetupService.pausable(s.step), s.pauseAfter) : started ? "Resume" : "Set up");
         primary.setVisibility(there || removing ? View.GONE : View.VISIBLE);
-        primary.setEnabled(!other && !noPlan);
-        primary.setAlpha(other || noPlan ? 0.4f : 1f);
-        cancel.setVisibility(!there && !other && (running || started) ? View.VISIBLE : View.GONE);
+        primary.setEnabled(!other && !noPlan && !copyingIpsw);
+        primary.setAlpha(other || noPlan || copyingIpsw ? 0.4f : 1f);
+        cancel.setVisibility(!there && !other && !copyingIpsw && (running || started) ? View.VISIBLE : View.GONE);
         remove.setVisibility(there && !running && !removing ? View.VISIBLE : View.GONE);
         sec.follow(running);
 
@@ -705,14 +659,15 @@ final class SetupHostedScreen {
             }
         }
         if (size > 0 && fetching) {
-            total.setText(String.format(Locale.ROOT, "%s of %s from Apple", SetupFormat.gb(got), SetupFormat.gb(size)));
+            total.setText(String.format(Locale.ROOT, s.fromFile ? "%s of %s from your IPSW file" : "%s of %s from Apple",
+                    SetupFormat.gb(got), SetupFormat.gb(size)));
             totalBar.setProgress((int) (got * 1000 / size));
         } else {
             boolean downloaded = fetchDone || there;
             total.setText(downloaded ? "Downloaded and checked" : planned > 0 ? SetupFormat.gb(planned) + " from Apple" : "From Apple");
             totalBar.setProgress(downloaded ? 1000 : 0);
         }
-        if (fetching && s.mbps > 0) {
+        if (fetching && !s.fromFile && s.mbps > 0) {
             details.setText(String.format(Locale.ROOT, "%.1f MB/s · %s left · %d connections%s", s.mbps,
                     SetupFormat.minutes((size - got) / 1e6 / s.mbps), s.connections, s.servers.isEmpty() ? "" : " · " + s.servers));
         } else if (running && s.waitingForNetwork) {
@@ -726,7 +681,7 @@ final class SetupHostedScreen {
         } else if (running && s.pauseAfter) {
             details.setText(PauseAfter.PENDING_TEXT);
         } else {
-            details.setText(fetching ? "Finding Apple's fastest servers…" : "");
+            details.setText(fetching && !s.fromFile ? "Finding Apple's fastest servers…" : "");
         }
         for (String[] st : steps) {
             String key = system.id + ":" + st[0];
