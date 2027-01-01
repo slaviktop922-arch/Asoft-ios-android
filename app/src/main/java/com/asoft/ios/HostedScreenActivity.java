@@ -902,6 +902,11 @@ public class HostedScreenActivity extends Activity {
     // ---- the small window (picture-in-picture, SmallWindow) -----------------------------------------------------------
 
     private boolean smallWindowWanted() {
+        // With A Soft Ware selected as Android's Home app, its launcher immediately returns to the running iOS 7
+        // viewer on Home. Do not put that viewer in a floating PiP window during the hand-off.
+        if (HostedService.system().ios7() && Ios7HomeActivity.isDefaultHome(this)) {
+            return false;
+        }
         return SmallWindow.wanted(HostedPrefs.smallWindow(this), pipHasIt, HostedService.running());
     }
 
